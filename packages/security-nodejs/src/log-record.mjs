@@ -43,6 +43,7 @@ export function logRecord(event) {
       event_id: id,
       source: event.source,
       'event.name': event.event_name,
+      language_version: process.versions.node,
     },
   };
 }

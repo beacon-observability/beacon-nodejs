@@ -1,6 +1,6 @@
 # Security log binding adoption validation
 
-Current source pins specification `d9d76e5a41d974d294bb596e06918bb954319bf6`
+The initial adoption pinned specification `d9d76e5a41d974d294bb596e06918bb954319bf6`
 and output profile `beacon-security-log-body-v1`. This is source validation,
 not release acceptance or a claim about every receiver.
 

@@ -18,6 +18,7 @@ for (const name of await readdir(new URL('log-records/', root))) {
     const expected = JSON.parse(
       await readFile(new URL(`log-records/${name}`, root), 'utf8')
     );
+    expected.attributes.language_version = process.versions.node;
     assert.deepEqual(logRecord(input), expected);
     assert.deepEqual(logRecord(input), logRecord(input));
     const exporter = new Exporter();
@@ -34,6 +35,7 @@ for (const name of await readdir(new URL('log-records/', root))) {
         expected.time_unix_nano
       );
       assert.equal(record.body, expected.body);
+      assert.equal(record.attributes.language_version, process.versions.node);
       assert.equal(record.attributes.event_id, expected.attributes.event_id);
     } finally {
       await exporter.close();
