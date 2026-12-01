@@ -7,6 +7,10 @@ the exact adopted OpenTelemetry commit is recorded in
 
 ## Unreleased
 
+## 4.1.0 - 2026-12-01
+
+- Report the Node.js runtime version in the `language_version` attribute of Security findings and SBOM inventory logs.
+
 ## 4.0.0 - 2026-11-27
 
 - Validate native Security log metadata and compact v2 Body in the active-request
