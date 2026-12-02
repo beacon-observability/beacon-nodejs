@@ -7,6 +7,8 @@ the exact adopted OpenTelemetry commit is recorded in
 
 ## Unreleased
 
+- Adopted the verified OpenTelemetry source snapshot `3958ccca720fbec5a9ff`; Beacon product version remains unchanged.
+
 ## 4.1.0 - 2026-12-01
 
 - Report the Node.js runtime version in the `language_version` attribute of Security findings and SBOM inventory logs.
