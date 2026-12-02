@@ -26,6 +26,9 @@ packages retain their upstream identities and must not be published by Beacon.
 
 - `beacon/version.properties` is the single manually maintained Beacon product
   version.
+- For each new release, increment only the patch number of the latest stable
+  Beacon Node.js release (for example, `4.1.0` to `4.1.1`). Use a different
+  version or increment only if the release request explicitly specifies it.
 - All Beacon-owned workspace versions must match the Beacon product version;
   `node beacon/scripts/check-project.mjs` enforces this relationship.
 - Development versions use `X.Y.Z-dev`, release candidates use `X.Y.Z-rc.N`,

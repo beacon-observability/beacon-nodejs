@@ -10,6 +10,8 @@
   behavior, and planned work. Do not turn examples into support claims.
 - Do not publish packages, releases, tags, or remote changes without explicit
   user authorization.
+- Follow the [Beacon Node.js version rules](beacon/RELEASING.md#version-rules)
+  when selecting or reviewing a release version.
 - Do not store credentials, tokens, customer data, or machine-specific paths.
 - Record every adopted upstream baseline as an exact commit in
   `beacon/upstream.lock.json`; "latest" is a synchronization target, not a
