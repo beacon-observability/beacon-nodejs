@@ -88,9 +88,7 @@ export function startProfilingFromEnv(
         nonEmpty(env.OTEL_SERVICE_NAME) ??
         nonEmpty(resourceAttributes['service.name']),
       serviceVersion: resourceAttributes['service.version'],
-      deploymentEnvironment:
-        resourceAttributes['deployment.environment.name'] ??
-        resourceAttributes['deployment.environment'],
+      deploymentEnvironment: resourceAttributes['deployment.environment.name'],
       hostName: resourceAttributes['host.name'],
     });
 

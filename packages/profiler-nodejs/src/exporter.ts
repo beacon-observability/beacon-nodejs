@@ -23,6 +23,13 @@ import type {
 } from './types';
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
+const LEGACY_IDENTITY_TAGS = new Set([
+  'service',
+  'env',
+  'version',
+  'service_version',
+  'deployment.environment',
+]);
 
 export class HttpProfilingExporter implements ProfileExporter {
   private readonly endpoint: string;
@@ -111,9 +118,12 @@ async function safeReadBody(response: Response): Promise<string> {
 
 function joinTags(tags: Record<string, string>): string {
   return Object.entries(tags)
-    .filter(([, value]) => value !== '')
+    .filter(([key, value]) => value !== '' && !LEGACY_IDENTITY_TAGS.has(key))
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}:${value}`)
+    .map(
+      ([key, value]) =>
+        `${key}:${value.replace(/[\r\n]/g, ' ').replace(/,/g, '_')}`
+    )
     .join(',');
 }
 

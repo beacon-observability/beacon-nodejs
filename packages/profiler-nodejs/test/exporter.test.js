@@ -35,9 +35,12 @@ describe('HttpProfilingExporter', () => {
       family: 'nodejs',
       format: 'pprof',
       tags: {
-        service: 'svc-js',
-        env: 'dev',
-        version: '1.2.3',
+        'service.name': 'svc-js',
+        service: 'old-service',
+        'deployment.environment.name': 'dev,west',
+        env: 'old-environment',
+        'service.version': '1.2.3',
+        version: 'old-version',
         runtime: 'Node.js',
       },
       profiles: [
@@ -62,6 +65,14 @@ describe('HttpProfilingExporter', () => {
 
     assert.equal(form.get('wall').name, 'wall.pprof');
     assert.equal(form.get('space').name, 'space.pprof');
+    assert.deepEqual(
+      Buffer.from(await form.get('wall').arrayBuffer()),
+      Buffer.from([1, 2, 3])
+    );
+    assert.deepEqual(
+      Buffer.from(await form.get('space').arrayBuffer()),
+      Buffer.from([4, 5, 6])
+    );
 
     const event = JSON.parse(await form.get('event').text());
     assert.deepEqual(event, {
@@ -72,9 +83,51 @@ describe('HttpProfilingExporter', () => {
       end: '2026-04-13T07:40:04Z',
       family: 'nodejs',
       format: 'pprof',
-      tags_profiler: 'env:dev,runtime:Node.js,service:svc-js,version:1.2.3',
+      tags_profiler:
+        'deployment.environment.name:dev_west,runtime:Node.js,service.name:svc-js,service.version:1.2.3',
     });
   });
+
+  for (const tags of [
+    {},
+    {
+      'service.name': '',
+      'deployment.environment.name': '',
+      'service.version': '',
+    },
+    {
+      service: 'legacy',
+      env: 'legacy',
+      version: 'legacy',
+      service_version: 'legacy',
+      'deployment.environment': 'legacy',
+    },
+  ]) {
+    it(`omits unset or legacy identity from ${JSON.stringify(tags)}`, async () => {
+      let event;
+      const endpoint = 'http://127.0.0.1:8081/profiles';
+      const exporter = new HttpProfilingExporter({
+        endpoint,
+        fetch: async (url, init) => {
+          const form = await new Request(url, init).formData();
+          event = JSON.parse(await form.get('event').text());
+          return new Response('', { status: 200 });
+        },
+      });
+
+      await exporter.export({
+        startTime: new Date(0),
+        endTime: new Date(1000),
+        family: 'nodejs',
+        format: 'pprof',
+        tags,
+        profiles: [],
+      });
+
+      assert.equal(event.version, '4');
+      assert.equal(event.tags_profiler, '');
+    });
+  }
 
   it('throws for non-2xx responses', async () => {
     const exporter = new HttpProfilingExporter({
