@@ -18,9 +18,11 @@ the complete upstream instrumentation, browser, service-integration, or
 all-versions matrices and does not establish production support for every
 runtime in the matrix.
 
-Upstream build tools run on Node.js 24. Each matrix job then selects its declared
-Node.js runtime before running Beacon tests. Jobs switching runtime reinstall the
-locked dependencies with `npm ci` so native modules use the test runtime ABI.
+Each matrix job installs the locked dependencies and builds the Beacon packages
+on Node.js 24. It then switches to the declared test runtime and reuses the same
+installation. The Beacon profiler loads the bundled `@datadog/pprof` binary for
+the active Node.js ABI. Upstream development dependencies such as Knex's native
+SQLite test driver only run their install scripts under Node.js 24.
 
 Beacon-owned Mocha packages select their explicit ts-node runner and retain all
 test files, coverage, and the 10-second timeout. They bypass the inherited global
