@@ -73,7 +73,7 @@
   "packages/propagator-aws-xray": "3.0.0",
   "packages/propagator-aws-xray-lambda": "0.57.0",
   "packages/instrumentation-browser-navigation": "0.20.1",
-  "packages/nodejs": "4.1.0",
-  "packages/profiler-nodejs": "4.1.0",
-  "packages/security-nodejs": "4.1.0"
+  "packages/nodejs": "4.1.1",
+  "packages/profiler-nodejs": "4.1.1",
+  "packages/security-nodejs": "4.1.1"
 }

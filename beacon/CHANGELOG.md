@@ -7,7 +7,9 @@ the exact adopted OpenTelemetry commit is recorded in
 
 ## Unreleased
 
-- Adopted the verified OpenTelemetry source snapshot `2c9778d2d9a64ec45786`; Beacon product version remains unchanged.
+## 4.1.1 - 2026-12-04
+
+- Adopt OpenTelemetry JavaScript Contrib at `1c132aa96a5f4a45f639af540d08de7003600941` as the source baseline. The published Beacon runtime continues to use auto-instrumentation 0.80.x and OpenTelemetry Core 2.x.
 
 ## 4.1.0 - 2026-12-01
 
