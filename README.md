@@ -88,7 +88,7 @@ does not constitute profiling receiver compatibility or npm package acceptance.
 
 ## Product and Upstream Projects
 
-- [Beacon product repository](https://github.com/beacon-observability/beacon)
+- [Beacon Docs](https://beacon-observability.github.io/docs/)
 - [OpenTelemetry JavaScript Contrib](https://github.com/open-telemetry/opentelemetry-js-contrib)
 - [OpenTelemetry JavaScript core](https://github.com/open-telemetry/opentelemetry-js)
 - [Adopted upstream commit](https://github.com/open-telemetry/opentelemetry-js-contrib/commit/31b2af9dd5fcc5f96949e5666f8f45b30b997722)

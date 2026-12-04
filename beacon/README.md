@@ -3,7 +3,7 @@
 This repository preserves the complete OpenTelemetry JavaScript Contrib source
 and history and carries isolated Beacon-specific additions. The product and
 cross-language documentation entry point is
-[beacon-observability/beacon](https://github.com/beacon-observability/beacon).
+[Beacon Docs](https://beacon-observability.github.io/docs/).
 
 ## Status
 
