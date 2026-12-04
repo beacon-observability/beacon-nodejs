@@ -152,7 +152,7 @@ check(
 );
 check(
   securityMigration.contract?.repository ===
-    'https://github.com/beacon-observability/beacon-security-spec' &&
+    'https://github.com/beacon-observability/beacon-spec' &&
     /^[0-9a-f]{40}$/.test(securityMigration.contract?.commit ?? '') &&
     securityMigration.contract?.schemaVersion === 2 &&
     securityMigration.contract?.outputProfile ===

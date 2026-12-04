@@ -34,7 +34,9 @@ or init container is required; the normal application container only needs the
 ESM preload and OTLP environment variables.
 
 The language-neutral contract is pinned in
-[`security-spec.properties`](security-spec.properties). This implementation
+[`security-spec.properties`](security-spec.properties), which pins the
+[Beacon Security specification](https://github.com/beacon-observability/beacon-spec/blob/main/SECURITY-SPEC.md).
+This implementation
 currently models selected HTTP inputs and SQL, command, outbound HTTP, and file
 sinks. It transforms only application files under
 `BEACON_SECURITY_NODE_INCLUDE`; `node_modules`, Node built-ins, and explicitly
