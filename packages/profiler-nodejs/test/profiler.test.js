@@ -17,6 +17,7 @@
 const assert = require('node:assert/strict');
 const { gunzipSync } = require('node:zlib');
 const pprof = require('@datadog/pprof');
+const { resourceFromAttributes } = require('@opentelemetry/resources');
 const supportsCPED = Number(process.versions.node.split('.')[0]) >= 22;
 const {
   Function: PprofFunction,
@@ -109,6 +110,25 @@ describe('NodeProfiling', () => {
     delete require.cache[profilerModulePath];
     return require('../src/profiler').NodeProfiling;
   }
+
+  it('passes canonical Resource identity to the exporter', async () => {
+    await collectWith({
+      serviceName: 'orders',
+      resource: resourceFromAttributes({
+        'service.name': 'resource-name',
+        'deployment.environment.name': 'prod',
+        'deployment.environment': 'legacy-env',
+        'service.version': '1.0.0',
+      }),
+    });
+    const { tags } = exportedBatches[0];
+    assert.equal(tags['service.name'], 'orders');
+    assert.equal(tags['deployment.environment.name'], 'prod');
+    assert.equal(tags['service.version'], '1.0.0');
+    assert.equal(tags.service, undefined);
+    assert.equal(tags.env, undefined);
+    assert.equal(tags.version, undefined);
+  });
 
   async function collectWith(options = {}) {
     const NodeProfiling = loadNodeProfiling();

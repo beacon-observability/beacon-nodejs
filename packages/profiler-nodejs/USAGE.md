@@ -100,7 +100,7 @@ Parameters:
 | --- | --- | --- | --- |
 | `exporter` | `ProfileExporter` | required | Exporter used to send collected profiles. |
 | `resource` | `Resource` | unset | OpenTelemetry resource used to derive tags such as service name and version. |
-| `tags` | `Record<string, string \| number \| boolean>` | unset | Extra profiling tags appended to the exported event. |
+| `tags` | `Record<string, string \| number \| boolean>` | unset | Extra profiling tags appended to the exported event. Use the Resource keys for service identity. The HTTP exporter drops receiver labels `service`, `env`, `service_version` and legacy tags `version` and `deployment.environment`. |
 | `serviceName` | `string` | derived from `resource` | Overrides the service name tag. |
 | `serviceVersion` | `string` | derived from `resource` | Overrides the service version tag. |
 | `deploymentEnvironment` | `string` | derived from `resource` | Overrides the environment tag. |

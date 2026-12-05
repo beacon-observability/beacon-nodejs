@@ -20,13 +20,12 @@ import { randomUUID } from 'crypto';
 import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
-  SEMRESATTRS_DEPLOYMENT_ENVIRONMENT,
   SEMRESATTRS_HOST_NAME,
 } from '@opentelemetry/semantic-conventions';
 
 import type { NodeProfilingOptions } from './types';
 
-const DEFAULT_SERVICE_NAME = 'unknown_service:node';
+const DEPLOYMENT_ENVIRONMENT_NAME = 'deployment.environment.name';
 const PROFILER_VERSION = '4.1.1';
 const RUNTIME_ID = randomUUID().replace(/-/g, '');
 
@@ -67,15 +66,17 @@ export function buildProfilerTags(
         environmentAttributes[SEMRESATTRS_HOST_NAME],
         os.hostname()
       ) ?? os.hostname(),
-    service:
-      firstNonEmpty(
-        options.serviceName,
-        attributeString(resourceAttributes[ATTR_SERVICE_NAME]),
-        process.env.OTEL_SERVICE_NAME,
-        environmentAttributes[ATTR_SERVICE_NAME],
-        DEFAULT_SERVICE_NAME
-      ) ?? DEFAULT_SERVICE_NAME,
   };
+
+  const service = firstNonEmpty(
+    options.serviceName,
+    attributeString(resourceAttributes[ATTR_SERVICE_NAME]),
+    process.env.OTEL_SERVICE_NAME,
+    environmentAttributes[ATTR_SERVICE_NAME]
+  );
+  if (service !== undefined) {
+    tags[ATTR_SERVICE_NAME] = service;
+  }
 
   const version = firstNonEmpty(
     options.serviceVersion,
@@ -83,18 +84,16 @@ export function buildProfilerTags(
     environmentAttributes[ATTR_SERVICE_VERSION]
   );
   if (version !== undefined) {
-    tags.version = version;
+    tags[ATTR_SERVICE_VERSION] = version;
   }
 
   const env = firstNonEmpty(
     options.deploymentEnvironment,
-    attributeString(resourceAttributes['deployment.environment.name']),
-    attributeString(resourceAttributes[SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]),
-    environmentAttributes['deployment.environment.name'] ??
-      environmentAttributes[SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]
+    attributeString(resourceAttributes[DEPLOYMENT_ENVIRONMENT_NAME]),
+    environmentAttributes[DEPLOYMENT_ENVIRONMENT_NAME]
   );
   if (env !== undefined) {
-    tags.env = env;
+    tags[DEPLOYMENT_ENVIRONMENT_NAME] = env;
   }
 
   for (const [key, value] of Object.entries(options.tags ?? {})) {

@@ -95,3 +95,11 @@ becoming a 1ms Node timer. The zero-code environment adapter warns and uses the
 default for invalid interval seconds. Service/version/environment/host tags can
 fall back to decoded standard OTel resource attributes. Explicit options and
 Resource attributes remain higher-priority API inputs.
+
+The multipart uploader sends `service.name`, `deployment.environment.name`,
+and `service.version` in `event.json.tags_profiler`. It omits missing or empty
+identity values. Receivers group these keys under `service`, `env`, and
+`service_version` respectively. The top-level event `version` remains the
+upload protocol version. See the [Beacon Profiling service identity contract](https://github.com/beacon-observability/beacon-spec/blob/main/spec/profiling-service-identity.md).
+Configure deployment identity with `deployment.environment.name` in
+`OTEL_RESOURCE_ATTRIBUTES`.

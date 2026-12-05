@@ -48,6 +48,19 @@ describe('startProfilingFromEnv', () => {
       undefined
     );
   });
+
+  it('uses only the canonical deployment environment resource key', () => {
+    const calls = [];
+    startProfilingFromEnv(
+      {
+        OTEL_PROFILING_ENABLED: 'true',
+        OTEL_PROFILING_ENDPOINT: 'http://127.0.0.1',
+        OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment=legacy',
+      },
+      fakeDependencies(calls)
+    );
+    assert.equal(calls[1].options.deploymentEnvironment, undefined);
+  });
   it('does not start profiling unless explicitly enabled', () => {
     const calls = [];
     const profiler = startProfilingFromEnv({}, fakeDependencies(calls));
