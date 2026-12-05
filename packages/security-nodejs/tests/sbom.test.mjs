@@ -285,16 +285,19 @@ test(
         inventory.resolve(pathToFileURL(files[1].filename))
       );
       await fs.unlink(files[1].filename);
-      const collected = new Promise(resolve => {
-        const check = message => {
-          if (message.type !== 'published') return;
-          inventory.worker.off('message', check);
-          resolve(message);
-        };
-        inventory.worker.on('message', check);
-      });
-      inventory.worker.postMessage({ type: 'refresh' });
-      assert.deepEqual((await collected).events, []);
+      const worker = inventory.worker;
+      const rounds = [];
+      const collectRound = message => {
+        if (message.type === 'published') rounds.push(message);
+      };
+      worker.on('message', collectRound);
+      try {
+        worker.postMessage({ type: 'refresh' });
+        const collected = await waitFor(rounds, () => true, 5000);
+        assert.deepEqual(collected.events, []);
+      } finally {
+        worker.off('message', collectRound);
+      }
       assert.deepEqual(events.at(-1).dependencies, [
         { name: 'trusted-pkg', version: '2.0.0' },
         // Removing a loaded module's on-disk file does not unload its code
