@@ -157,7 +157,7 @@ test('service-only npm workspace selectors resolve hoisted scoped dependencies a
   }
 });
 
-test('unchanged periodic checks republish inventory without health events', async () => {
+test('inventory retries rejected admissions, skips stable rounds, and resends when due', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'beacon-sbom-idle-'));
   await write(path.join(root, 'package.json'), {
     name: 'idle',
@@ -170,17 +170,33 @@ test('unchanged periodic checks republish inventory without health events', asyn
       workerData: {
         include: [root],
         identity: { application_id: 'idle' },
-        settings: { refreshSeconds: 1 },
+        settings: { refreshSeconds: 1, resendSeconds: 2 },
       },
     }
   );
-  worker.on('message', message => messages.push(message));
+  let attempts = 0;
+  worker.on('message', message => {
+    messages.push(message);
+    if (message.publication !== undefined)
+      worker.postMessage({
+        type: 'inventory_admission',
+        publication: message.publication,
+        admitted: ++attempts > 1,
+      });
+  });
   try {
     worker.postMessage({ type: 'refresh' });
-    await waitFor(() => messages.some(message => message.type === 'published'));
-    await sleep(1200);
+    const rounds = () =>
+      messages.filter(message => message.type === 'published');
+    await waitFor(() => rounds().length >= 4, 8000);
+    assert.deepEqual(
+      rounds()
+        .slice(0, 4)
+        .map(message => message.events.length),
+      [1, 1, 0, 1]
+    );
     assert.ok(
-      messages.filter(message => message.type === 'published').length >= 2
+      rounds()[1].events[0].observed_at > rounds()[0].events[0].observed_at
     );
     assert.equal(
       messages.filter(message => message.type === 'event').length,

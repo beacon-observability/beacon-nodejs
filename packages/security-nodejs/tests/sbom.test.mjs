@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import { SbomInventory } from '../src/sbom/index.mjs';
 import { logRecord } from '../src/log-record.mjs';
-import { dependencySnapshot } from '../src/sbom/snapshot.mjs';
+import { dependencySnapshot, packageDocument } from '../src/sbom/snapshot.mjs';
 
 async function fixture() {
   const root = await fs.mkdtemp(
@@ -109,9 +109,12 @@ test(
         events,
         event => event.event_name === 'beacon.security.sbom.inventory'
       );
-      const document = JSON.parse(
-        await fs.readFile(path.join(output, 'application.cdx.json'), 'utf8')
+      const serialized = await fs.readFile(
+        path.join(output, 'application.cdx.json'),
+        'utf8'
       );
+      const document = JSON.parse(serialized);
+      assert.equal(serialized, JSON.stringify(document));
       const component = document.components.find(
         entry => entry.purl === 'pkg:npm/trusted-pkg@2.0.0'
       );
@@ -282,14 +285,17 @@ test(
         inventory.resolve(pathToFileURL(files[1].filename))
       );
       await fs.unlink(files[1].filename);
+      const collected = new Promise(resolve => {
+        const check = message => {
+          if (message.type !== 'published') return;
+          inventory.worker.off('message', check);
+          resolve(message);
+        };
+        inventory.worker.on('message', check);
+      });
       inventory.worker.postMessage({ type: 'refresh' });
-      const updated = await waitFor(
-        events,
-        event =>
-          event.event_name === 'beacon.security.sbom.inventory' &&
-          event.observed_at !== events[0].observed_at
-      );
-      assert.deepEqual(updated.dependencies, [
+      assert.deepEqual((await collected).events, []);
+      assert.deepEqual(events.at(-1).dependencies, [
         { name: 'trusted-pkg', version: '2.0.0' },
         // Removing a loaded module's on-disk file does not unload its code
         // from this process. Keep observed membership and report unreadability.
@@ -431,3 +437,33 @@ test(
     }
   }
 );
+
+test('package projection retains same-PURL artifacts and their dependency references', () => {
+  const components = ['a', 'b'].map(value => ({
+    type: 'library',
+    name: 'sample',
+    version: '1.0.0',
+    purl: 'pkg:npm/sample@1.0.0',
+    'bom-ref': value,
+    hashes: [{ alg: 'SHA-256', content: value.repeat(64) }],
+    licenses: [{ license: { id: 'MIT' } }],
+    evidence: { occurrences: [{ location: value }] },
+    properties: [
+      { name: 'beacon:security:sbom:loaded', value: 'true' },
+      { name: 'beacon:security:sbom:lifecycle', value: 'current' },
+    ],
+  }));
+  const dependencies = [{ ref: 'app', dependsOn: ['a', 'b'] }];
+  const { components: compact, dependencies: edges } = packageDocument({
+    components,
+    dependencies,
+  });
+  assert.deepEqual(edges, dependencies);
+  assert.deepEqual(
+    compact,
+    components.map(({ evidence, properties, ...component }) => ({
+      ...component,
+      properties: [properties[0]],
+    }))
+  );
+});

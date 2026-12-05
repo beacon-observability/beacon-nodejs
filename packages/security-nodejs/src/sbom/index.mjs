@@ -13,6 +13,7 @@ const DEFAULTS = Object.freeze({
   scanBytes: 512 * 1024 * 1024,
   cacheSeconds: 300,
   refreshSeconds: 300,
+  resendSeconds: 1800,
 });
 
 const MAX_INPUT = 4096;
@@ -198,11 +199,11 @@ function clone(value) {
 }
 
 function emitSafely(callback, event) {
-  if (typeof callback !== 'function') return;
+  if (typeof callback !== 'function') return false;
   try {
-    callback(event);
+    return callback(event) !== false;
   } catch {
-    // An exporter is outside the snapshot publication contract.
+    return false;
   }
 }
 
@@ -219,7 +220,7 @@ export class SbomInventory {
     this.output = absoluteOutputPath(output);
     this.onEvent = event => {
       const projected = onlineEvent(eventRecord(event, this.identity));
-      if (projected) emitSafely(onEvent, projected);
+      return projected ? emitSafely(onEvent, projected) : false;
     };
     this.enabled = configuredFlag('beacon.security.sbom.enabled', true);
     this.settings = Object.freeze({
@@ -246,6 +247,10 @@ export class SbomInventory {
       refreshSeconds: configuredLimit(
         'beacon.security.sbom.refresh.seconds',
         DEFAULTS.refreshSeconds
+      ),
+      resendSeconds: configuredLimit(
+        'beacon.security.sbom.resend-interval-seconds',
+        DEFAULTS.resendSeconds
       ),
       maxQueue: Math.max(
         1,
@@ -289,6 +294,10 @@ export class SbomInventory {
           buildFile: this.buildFile,
           version: bounded(VERSION, 128),
           settings: this.settings,
+          localOutputMode: configuredText(
+            'beacon.security.sbom.local-output-mode',
+            'full'
+          ),
           localOutputEnabled: configuredFlag(
             'beacon.security.local-output.enabled',
             false
@@ -473,8 +482,17 @@ export class SbomInventory {
         components: Object.freeze({ ...(snapshot.components || {}) }),
         applicationRoots,
       });
-      for (const event of Array.isArray(message.events) ? message.events : [])
-        emitSafely(this.onEvent, event);
+      if (message.publication !== undefined) {
+        const admitted = message.events
+          .map(event => emitSafely(this.onEvent, event))
+          .every(Boolean);
+        const worker = this.worker ?? this.pendingClose?.worker;
+        worker?.postMessage({
+          type: 'inventory_admission',
+          publication: message.publication,
+          admitted,
+        });
+      }
       return;
     }
     if (message.type === 'event') {
