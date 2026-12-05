@@ -155,15 +155,28 @@ test('inventory fragments only when needed and retains every loaded dependency',
     assert.equal(Object.hasOwn(events[0], field), false, field);
 });
 
-test('unchanged SBOM collection emits a fresh inventory on each configured cycle', async () => {
+test('equal collection and resend intervals publish each valid inventory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'beacon-inventory-resend-'));
   const messages = [];
   const worker = new Worker(
     new URL('../src/sbom/worker.mjs', import.meta.url),
     {
-      workerData: { identity, include: [], settings: { refreshSeconds: 1 } },
+      workerData: {
+        identity,
+        include: [root],
+        settings: { refreshSeconds: 1, resendSeconds: 1 },
+      },
     }
   );
-  worker.on('message', message => messages.push(message));
+  worker.on('message', message => {
+    messages.push(message);
+    if (message.publication !== undefined)
+      worker.postMessage({
+        type: 'inventory_admission',
+        publication: message.publication,
+        admitted: true,
+      });
+  });
   try {
     worker.postMessage({ type: 'refresh' });
     await waitFor(
@@ -187,6 +200,7 @@ test('unchanged SBOM collection emits a fresh inventory on each configured cycle
     );
   } finally {
     await worker.terminate();
+    await rm(root, { recursive: true, force: true });
   }
 });
 

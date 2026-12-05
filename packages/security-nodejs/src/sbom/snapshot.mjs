@@ -2,7 +2,7 @@ import { eventRecord, onlineEvent } from '../schema.mjs';
 import { logRecord } from '../log-record.mjs';
 import { limit } from '../config.mjs';
 
-export function dependencySnapshot(event, records, identity) {
+export function dependencyEntries(records) {
   const unique = new Map();
   for (const record of records) {
     if (
@@ -20,9 +20,16 @@ export function dependencySnapshot(event, records, identity) {
     }
     unique.set(JSON.stringify(dependency), dependency);
   }
-  const rows = [...unique]
+  return [...unique]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, row]) => row);
+}
+
+export function dependencySnapshot(event, records, identity) {
+  return encodeDependencySnapshot(event, dependencyEntries(records), identity);
+}
+
+export function encodeDependencySnapshot(event, rows, identity) {
   const envelope = onlineEvent(
     eventRecord(
       {
@@ -68,4 +75,27 @@ export function dependencySnapshot(event, records, identity) {
     }
     return result;
   });
+}
+
+export function packageDocument(document) {
+  return {
+    ...document,
+    components: document.components.map(component => {
+      const compact = {
+        ...component,
+        properties: component.properties.filter(
+          item =>
+            item.name !== 'beacon:security:sbom:lifecycle' &&
+            item.name !== 'beacon:security:sbom:coordinate-status'
+        ),
+      };
+      if (component.evidence) {
+        const evidence = { ...component.evidence };
+        delete evidence.occurrences;
+        if (Object.keys(evidence).length) compact.evidence = evidence;
+        else delete compact.evidence;
+      }
+      return compact;
+    }),
+  };
 }

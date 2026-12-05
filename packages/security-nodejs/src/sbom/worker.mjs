@@ -3,7 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
-import { dependencySnapshot } from './snapshot.mjs';
+import {
+  dependencyEntries,
+  encodeDependencySnapshot,
+  packageDocument,
+} from './snapshot.mjs';
 
 const data = workerData || {};
 const identity = data.identity || {};
@@ -14,6 +18,7 @@ const settings = {
   maxScanBytes: positive(data.settings?.maxScanBytes, 512 * 1024 * 1024),
   cacheSeconds: positive(data.settings?.cacheSeconds, 300),
   refreshSeconds: positive(data.settings?.refreshSeconds, 300),
+  resendSeconds: positive(data.settings?.resendSeconds, 1800),
   maxQueue: positive(data.settings?.maxQueue, 4096),
 };
 
@@ -53,6 +58,10 @@ const state = {
   observationRevision: 0,
   lastPublishAt: 0,
   lastObservedAtMillis: 0,
+  lastAcceptedEntries: null,
+  lastPublishedAtUptime: 0,
+  pendingPublication: null,
+  retryPublication: false,
   loadedComponents: new Map(),
 };
 
@@ -1184,7 +1193,7 @@ function writeJsonAtomic(filename, value) {
   let descriptor;
   try {
     descriptor = fs.openSync(temporary, 'wx', 0o600);
-    fs.writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(descriptor, JSON.stringify(value), 'utf8');
     fs.fsyncSync(descriptor);
     fs.closeSync(descriptor);
     descriptor = undefined;
@@ -1407,7 +1416,7 @@ function snapshotPayload(records, mapping) {
 
 function publish() {
   if (state.closing) return;
-  if (state.refreshing) {
+  if (state.refreshing || state.pendingPublication) {
     state.refreshAgain = true;
     return;
   }
@@ -1441,6 +1450,14 @@ function publish() {
     const dependencies = new Map(
       [...base.dependencies].map(([key, values]) => [key, new Set(values)])
     );
+    if (
+      reasons.has('entry_limit') ||
+      reasons.has('component_count_limit') ||
+      reasons.has('scan_byte_limit') ||
+      reasons.has('node_modules_unreadable')
+    ) {
+      throw new Error('incomplete_dependency_inventory');
+    }
     const mapping = observeMapping(
       { records, appRoots: base.appRoots },
       reasons
@@ -1452,7 +1469,7 @@ function publish() {
         state.loadedComponents.size < settings.maxComponents - 1
       )
         state.loadedComponents.set(ref, cloneComponent(component));
-      else markReason(reasons, 'loaded_component_limit');
+      else throw new Error('incomplete_dependency_inventory');
     }
     const context = {
       entries: base.budget?.entries || 0,
@@ -1461,17 +1478,26 @@ function publish() {
     const build = localOutputEnabled ? loadBuildFile(context, reasons) : null;
     mergeBuild(records, dependencies, build, reasons);
     const componentRecords = recordEntries(records).map(componentRecord);
-    const snapshotEvents = dependencySnapshot(
-      {
-        event_name: 'beacon.security.sbom.inventory',
-        instance_id: bounded(identity.instance_id, 1024),
-        observed_at: new Date(observedAtMillis).toISOString(),
-        started_at: startedAt,
-        uptime_ms: uptimeAtStart,
-      },
-      componentRecords,
-      identity
-    );
+    const rows = dependencyEntries(componentRecords);
+    const entries = JSON.stringify(rows);
+    const due =
+      state.retryPublication ||
+      entries !== state.lastAcceptedEntries ||
+      uptimeAtStart - state.lastPublishedAtUptime >=
+        settings.resendSeconds * 1000;
+    const snapshotEvents = due
+      ? encodeDependencySnapshot(
+          {
+            event_name: 'beacon.security.sbom.inventory',
+            instance_id: bounded(identity.instance_id, 1024),
+            observed_at: new Date(observedAtMillis).toISOString(),
+            started_at: startedAt,
+            uptime_ms: uptimeAtStart,
+          },
+          rows,
+          identity
+        )
+      : [];
     if (localOutputEnabled) {
       const release = releaseId(records);
       const stable = {
@@ -1490,7 +1516,12 @@ function publish() {
         stable.application,
         componentRecords
       );
-      const temporary = writeJsonAtomic(output, document);
+      const temporary = writeJsonAtomic(
+        output,
+        data.localOutputMode === 'package'
+          ? packageDocument(document)
+          : document
+      );
       fs.renameSync(temporary, output);
     }
     state.lastSuccessAt = nowIso();
@@ -1499,7 +1530,14 @@ function publish() {
       type: 'published',
       snapshot: snapshotPayload(records, mapping),
       events: snapshotEvents,
+      ...(due ? { publication: observedAtMillis } : {}),
     });
+    if (due)
+      state.pendingPublication = {
+        id: observedAtMillis,
+        entries,
+        uptimeAtStart,
+      };
   } catch (error) {
     state.lastFailureAt = nowIso();
     state.lastErrorType = bounded(error?.name || 'Error', 256);
@@ -1587,6 +1625,19 @@ parentPort.on('message', message => {
       dropped: result.dropped,
       queue_size: state.observations.size,
     });
+  } else if (message.type === 'inventory_admission') {
+    const pending = state.pendingPublication;
+    if (!pending || pending.id !== message.publication) return;
+    state.pendingPublication = null;
+    state.retryPublication = message.admitted !== true;
+    if (!state.retryPublication) {
+      state.lastAcceptedEntries = pending.entries;
+      state.lastPublishedAtUptime = pending.uptimeAtStart;
+    }
+    if (state.refreshAgain) {
+      state.refreshAgain = false;
+      scheduleRefresh(0);
+    }
   } else if (message.type === 'refresh') {
     scheduleRefresh(0);
   } else if (message.type === 'close') {

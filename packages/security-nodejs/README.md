@@ -130,15 +130,23 @@ without a resolved component remain reportable. Consumers aggregate received
 occurrence IDs by finding ID; delivery is best effort and cannot reconstruct
 records lost to a full queue or byte budget.
 
-The inventory publishes loaded library dependencies after initial asynchronous
-collection and every `BEACON_SECURITY_SBOM_REFRESH_SECONDS` (default `300`),
-even when unchanged. Successful empty dependencies are valid. A failed
-collection sends no replacement, so consumers retain the last complete result.
-Large results use `part_index` and `part_count` only when fragmented; consumers
-replace a list only after all parts for an instance and `observed_at` arrive.
-Each inventory includes process `started_at` and collection-time `uptime_ms`.
-Local CycloneDX output is opt-in and retains only the current document, without
-an SBOM history file. The optional local findings and run snapshots retain
+The worker collects loaded library dependencies asynchronously, then waits
+300 seconds after each collection by default (`BEACON_SECURITY_SBOM_REFRESH_SECONDS`).
+It publishes the first valid snapshot, dependency changes (including an empty
+list), and unchanged inventories when `BEACON_SECURITY_SBOM_RESEND_INTERVAL_SECONDS`
+is due (default 1800). A failed collection emits nothing. If any part fails
+local admission, the next valid collection retries the complete current list.
+Match the resend interval to the collection delay to publish every successful
+collection. Consumers assessing freshness should allow for the resend interval
+and normal collection delay. Consumers replace an inventory only after receiving
+all parts for one instance and native collection timestamp. Each inventory
+includes process `started_at` and collection-time uptime_ms.
+
+Opt-in `application.cdx.json` output is compact CycloneDX 1.7. Set
+`BEACON_SECURITY_SBOM_LOCAL_OUTPUT_MODE` to `package` to omit component locations
+and redundant diagnostics. The default `full` retains all existing fields.
+Both modes preserve component identities, references and dependency edges.
+The optional local findings and run snapshots retain
 debug aggregates; default production mode keeps bounded sampling state only.
 
 ## Request-specific attack evidence

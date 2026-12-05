@@ -41,8 +41,9 @@ export function start(adapters = []) {
     flag('beacon.security.sbom.enabled')
   ) {
     runtime.inventory = new SbomInventory(id, output, event => {
-      exporter.emit(event);
-      exporter.ledger.sbom(event);
+      const admitted = exporter.emit(event);
+      if (admitted) exporter.ledger.sbom(event);
+      return admitted;
     });
     runtime.inventory.start();
   } else exporter.ledger.sbom({ status: 'disabled' });
