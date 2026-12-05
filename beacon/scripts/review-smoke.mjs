@@ -28,7 +28,8 @@ const environment = {
   NODE_OPTIONS: '',
   BEACON_SECURITY_ENABLED: 'false',
   OTEL_SERVICE_NAME: '',
-  OTEL_RESOURCE_ATTRIBUTES: 'service.name=checkout,service.version=v%201',
+  OTEL_RESOURCE_ATTRIBUTES:
+    'service.name=checkout,service.version=v%201,deployment.environment.name=smoke',
   OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${endpoint}/v1/traces`,
   OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${endpoint}/v1/logs`,
@@ -321,8 +322,9 @@ try {
     tagged.some(
       item =>
         item.path === '/profiles' &&
-        item.body.includes(Buffer.from('service:checkout')) &&
-        item.body.includes(Buffer.from('version:v 1'))
+        item.body.includes(Buffer.from('service.name:checkout')) &&
+        item.body.includes(Buffer.from('service.version:v 1')) &&
+        item.body.includes(Buffer.from('deployment.environment.name:smoke'))
     )
   );
   assert.ok(
