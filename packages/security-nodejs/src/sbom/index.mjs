@@ -211,7 +211,7 @@ function emitSafely(callback, event) {
  * Background Node runtime SBOM inventory.
  *
  * The published mapping is replaced only after a successful collection and
- * optional local CycloneDX write. resolve() never touches disk or asks the
+ * independent optional local CycloneDX write. resolve() never touches disk or asks the
  * worker to scan; it only consults that immutable mapping.
  */
 export class SbomInventory {
@@ -219,7 +219,7 @@ export class SbomInventory {
     this.identity = normalizeIdentity(identity);
     this.output = absoluteOutputPath(output);
     this.onEvent = event => {
-      const projected = onlineEvent(eventRecord(event, this.identity));
+      const projected = eventRecord(event, this.identity);
       return projected ? emitSafely(onEvent, projected) : false;
     };
     this.enabled = configuredFlag('beacon.security.sbom.enabled', true);

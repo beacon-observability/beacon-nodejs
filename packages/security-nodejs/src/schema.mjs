@@ -108,6 +108,8 @@ export function componentReference(value = {}) {
   if (!value?.name) return null;
   const result = { name: value.name, version: value.version || '' };
   if (value.hash) result.hash = value.hash;
+  for (const key of ['identity_hash', 'artifact_sha256'])
+    if (Object.hasOwn(value, key)) result[key] = value[key];
   return result;
 }
 

@@ -6,6 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+import {
+  decode,
+  encode,
+} from '../../packages/security-nodejs/src/wire/codec.mjs';
 
 const execFile = promisify(execFileCallback);
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -16,9 +21,28 @@ const receiver = http.createServer((request, response) => {
   const chunks = [];
   request.on('data', chunk => chunks.push(chunk));
   request.on('end', () => {
-    received.push({ path: request.url, body: Buffer.concat(chunks) });
-    response.writeHead(200);
-    response.end('{}');
+    const bytes = Buffer.concat(chunks);
+    received.push({
+      path: request.url,
+      body:
+        request.headers['content-encoding'] === 'gzip'
+          ? gunzipSync(bytes)
+          : bytes,
+    });
+    if (request.url.startsWith('/v1/security/')) {
+      response.writeHead(200, { 'content-type': 'application/x-protobuf' });
+      response.end(
+        encode(
+          request.url.endsWith('/findings')
+            ? 'ExportFindingsResponse'
+            : 'PublishSbomResponse',
+          {}
+        )
+      );
+    } else {
+      response.writeHead(200);
+      response.end('{}');
+    }
   });
 });
 await new Promise(resolve => receiver.listen(0, '127.0.0.1', resolve));
@@ -86,10 +110,15 @@ async function file(name, text) {
   await writeFile(filename, text);
   return filename;
 }
-function launch(filename, extra = {}, imports = [register]) {
+function launch(
+  filename,
+  extra = {},
+  imports = [register],
+  preloadFlag = '--import'
+) {
   const child = spawn(
     process.execPath,
-    [...imports.flatMap(item => ['--import', item]), filename],
+    [...imports.flatMap(item => [preloadFlag, item]), filename],
     {
       cwd: directory,
       env: { ...environment, ...extra },
@@ -384,11 +413,24 @@ try {
       const server=app.listen(0,'127.0.0.1',()=>console.log('READY '+server.address().port));
     `
     );
-    const before = logs().length;
+    const findings = () =>
+      received
+        .filter(row => row.path === '/v1/security/findings')
+        .flatMap(row => {
+          const request = decode('ExportFindingsRequest', row.body);
+          return request.findings.map(event => ({
+            event,
+            context: request.context,
+          }));
+        });
+    const before = findings().length;
     const child = launch(pending, {
       BEACON_SECURITY_ENABLED: 'true',
       BEACON_SECURITY_NODE_INCLUDE: directory,
       BEACON_SECURITY_SBOM_ENABLED: 'false',
+      BEACON_SECURITY_EXPORTER_MODE: 'http',
+      BEACON_SECURITY_EXPORTER_ENDPOINT: endpoint,
+      OTEL_LOGS_EXPORTER: 'none',
       OTEL_NODE_ENABLED_INSTRUMENTATIONS: 'http,express',
     });
     const port = await until(
@@ -406,47 +448,33 @@ try {
         code: null,
         signal: 'SIGTERM',
       });
-      const finding = logs()
-        .slice(before)
-        .find(({ event }) => event.event_name === 'beacon.security.finding');
+      const finding = findings().slice(before)[0];
       assert.ok(finding, 'shutdown must export the pending Security finding');
-      const { record, event } = finding;
-      const attributes = Object.fromEntries(
-        (record.attributes || []).map(({ key, value }) => [
-          key,
-          value.stringValue,
-        ])
-      );
-      assert.equal(event.event_name, 'beacon.security.finding');
+      const { event, context } = finding;
       assert.equal(event.rule, 'path_traversal');
-      assert.equal(event.schema_version, 2);
-      assert.equal(attributes.source, event.source);
-      assert.equal(attributes['event.name'], event.event_name);
-      assert.ok(attributes.event_id);
-      assert.ok(BigInt(record.timeUnixNano) > 0n);
-      assert.ok(BigInt(record.timeUnixNano) <= 9223372036854775807n);
-      assert.equal(record.severityNumber, 9);
-      for (const field of [
-        'observed_at',
-        'occurrence_id',
-        'event_id',
-        'message',
-      ])
-        assert.equal(
-          Object.hasOwn(event, field),
-          false,
-          `${field} must not be in Body`
-        );
-      assert.doesNotMatch(record.body.stringValue, /[\r\n]/);
-      assert.ok(event.trace_id);
-      assert.ok(event.span_id);
-      assert.equal(record.traceId, event.trace_id);
-      assert.equal(record.spanId, event.span_id);
+      assert.ok(event.event_id);
+      assert.ok(BigInt(event.time_unix_nano) > 0n);
+      assert.ok(BigInt(event.time_unix_nano) <= 9223372036854775807n);
+      assert.ok(event.trace.trace_id);
+      assert.ok(event.trace.span_id);
+      const attributes = Object.fromEntries(
+        context.resource.attributes.map(row => [row.key, row.value])
+      );
+      assert.equal(attributes['service.name'].string_value, 'checkout');
+      assert.equal(attributes['service.version'].string_value, 'v 1');
+      assert.equal(attributes['process.command_args'], undefined);
+      assert.equal(attributes['process.command_line'], undefined);
+      assert.equal(
+        logs().some(
+          ({ event }) => event.event_name === 'beacon.security.finding'
+        ),
+        false
+      );
     } finally {
       request.destroy();
     }
     passed.push(
-      'SIGTERM ends active Security requests and exports OTLP findings before SDK Logs shutdown'
+      'SIGTERM exports dedicated Security protobuf findings with SDK Resource and Logs disabled'
     );
   }
   console.log(JSON.stringify({ node: process.version, passed }, null, 2));

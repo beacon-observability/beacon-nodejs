@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { logRecord } from '../src/log-record.mjs';
 import { siemEvent } from '../src/siem.mjs';
 import { dependencySnapshot } from '../src/sbom/snapshot.mjs';
-import { Exporter } from '../src/exporter/index.mjs';
+import { planSnapshot, finding } from '../src/wire/model.mjs';
+import { encode } from '../src/wire/codec.mjs';
 
 const fixtures = new URL('./fixtures/spec/current/', import.meta.url);
 const read = path => readFile(new URL(path, fixtures), 'utf8');
@@ -71,20 +71,23 @@ test('multipart planning budgets the escaped envelope and retains dependencies o
       started_at: '2026-11-22T00:00:00Z',
       uptime_ms: 86400000,
     };
-    const parts = dependencySnapshot(input, records, identity);
+    const parts = planSnapshot(
+      dependencySnapshot(input, records, identity)[0],
+      { resource: {} },
+      600
+    ).map(request => request.snapshot);
     assert.ok(parts.length > 1);
     const ids = new Set();
     for (const [index, part] of parts.entries()) {
-      const envelope = logRecord(part);
-      assert.ok(Buffer.byteLength(envelope.body) <= 1300);
+      assert.ok(
+        encode('PublishSbomRequest', {
+          context: { resource: {} },
+          snapshot: part,
+        }).length <= 600
+      );
       assert.equal(part.part_index, index);
       assert.equal(part.part_count, parts.length);
-      assert.equal(
-        envelope.attributes.event_id,
-        logRecord(part).attributes.event_id
-      );
-      ids.add(envelope.attributes.event_id);
-      assert.equal(JSON.parse(envelope.body).schema_version, 2);
+      ids.add(part.event_id);
     }
     assert.equal(ids.size, parts.length);
     const names = parts.flatMap(part => part.dependencies.map(row => row.name));
@@ -96,28 +99,20 @@ test('multipart planning budgets the escaped envelope and retains dependencies o
   }
 });
 
-test('OTel context uses the invocation span and never falls back to the server', async () => {
-  const keepAlive = setInterval(() => {}, 1000);
-  const exporter = new Exporter();
-  try {
-    const { trace } = await import('@opentelemetry/api');
-    const input = {
-      trace_id: 'a'.repeat(32),
-      span_id: 'c'.repeat(16),
-      server_span_id: 'b'.repeat(16),
-      trace_flags: 3,
-    };
-    assert.equal(
-      trace.getSpanContext(await exporter._otelContext(input)).spanId,
-      input.span_id
-    );
-    delete input.span_id;
-    assert.equal(
-      trace.getSpanContext(await exporter._otelContext(input)),
-      undefined
-    );
-  } finally {
-    await exporter.close();
-    clearInterval(keepAlive);
-  }
+test('wire context uses the invocation span and never falls back to the server', () => {
+  const input = {
+    occurrence_id: 'occurrence',
+    observed_at: '2026-10-02T00:00:00Z',
+    instance_id: 'instance',
+    finding_id: 'fingerprint',
+    fingerprint_version: 1,
+    rule: 'sql_injection',
+    trace_id: 'a'.repeat(32),
+    span_id: 'c'.repeat(16),
+    server_span_id: 'b'.repeat(16),
+    trace_flags: 3,
+  };
+  assert.equal(finding(input).trace.span_id, input.span_id);
+  delete input.span_id;
+  assert.equal(finding(input).trace, undefined);
 });

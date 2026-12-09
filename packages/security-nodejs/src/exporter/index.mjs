@@ -1,10 +1,11 @@
-import { eventRecord, onlineEvent, PRODUCT } from '../schema.mjs';
+import { eventRecord, onlineEvent } from '../schema.mjs';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 
-import { VERSION, flag, limit, text } from '../config.mjs';
+import { flag, limit, text } from '../config.mjs';
 import { logRecord } from '../log-record.mjs';
 import { RuntimeLedger } from './ledger.mjs';
+import { RemoteChannel } from '../wire/channel.mjs';
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -137,7 +138,7 @@ export class Exporter {
       sbom: { second: 0, events: 0, bytes: 0 },
     };
     this.lastFileWrite = 0;
-    this.lastOtelCall = 0;
+
     this.lastError = 0;
     this.accepting = true;
     this.closed = false;
@@ -149,7 +150,21 @@ export class Exporter {
     this.ioSequence = 0;
     this.loggerPromise = null;
     this.apiPromise = null;
-    this.explicitLogger = null;
+    this.remote = Object.fromEntries(
+      ['findings', 'sbom'].map(signal => [
+        signal,
+        new RemoteChannel(signal, (name, amount) => {
+          const channel = signal === 'findings' ? 'security' : 'sbom';
+          this._count(`${channel}.remote_${name}`, amount);
+          if (name === 'lost' && amount > 0) {
+            this.dropped += amount;
+            this.droppedByChannel[channel] += amount;
+            if (channel === 'security')
+              this.ledger.count('delivery_loss', amount);
+          }
+        }),
+      ])
+    );
 
     this.worker = null;
     try {
@@ -208,12 +223,17 @@ export class Exporter {
       this._loss(`${channel}.closed`, value);
       return false;
     }
+    const admitted =
+      this.remote[channel === 'security' ? 'findings' : 'sbom'].emit(
+        contextEvent
+      );
+    if (channel === 'sbom') return admitted;
     const queue = channel === 'security' ? this.securityQueue : this.sbomQueue;
     const maximum =
       channel === 'security' ? this.securityQueueSize : this.sbomQueueSize;
     if (queue.length >= maximum) {
-      this._loss(`${channel}.queue_full`, value);
-      return false;
+      this._loss(`${channel}.local_queue_full`, value);
+      return admitted;
     }
     queue.push({
       event: value,
@@ -222,7 +242,7 @@ export class Exporter {
     });
     this._count(`${channel}.queued`);
     void this._drain(channel);
-    return true;
+    return admitted;
   }
 
   delivery() {
@@ -234,11 +254,10 @@ export class Exporter {
       security_queue_depth: this.securityQueue.length,
       sbom_queue_depth: this.sbomQueue.length,
       last_file_write_at: isoFromSeconds(this.lastFileWrite),
-      last_otel_api_call_at: isoFromSeconds(this.lastOtelCall),
+      remote_profile: 'beacon-security-proto-v1',
       evidence_file: this.evidencePath || 'disabled',
-      otel_logs_config: text('otel.logs.exporter', 'agent_default'),
       backend_acknowledgement: 'unknown',
-      otel_semantics: 'api_emit_is_not_export_or_backend_ack',
+      remote_semantics: 'accepted_is_not_backend_query_visibility',
       delivery_guarantee: 'bounded_best_effort_no_agent_replay',
       file_write_semantics: 'flushed_not_fsynced',
     };
@@ -252,7 +271,11 @@ export class Exporter {
 
   async _close(timeoutMillis) {
     if (this.monitor) clearInterval(this.monitor);
+    this.accepting = false;
     const deadline = Date.now() + timeoutMillis;
+    const remoteClose = Promise.all(
+      Object.values(this.remote).map(channel => channel.close(timeoutMillis))
+    );
     const remaining = () => Math.max(0, deadline - Date.now());
     try {
       await withTimeout(this._tick(true), remaining());
@@ -278,6 +301,7 @@ export class Exporter {
     } catch (error) {
       this._diagnostic(error);
     }
+    await remoteClose;
     this.closed = true;
     if (this.worker) {
       try {
@@ -491,15 +515,6 @@ export class Exporter {
 
   async _export(entry, bytes, channel) {
     const event = entry.event;
-    try {
-      await this._emitOtel(bytes.toString('utf8'), event, entry.contextEvent);
-      this.lastOtelCall = Date.now() / 1000;
-      this._count(`${channel}.otel_api_emitted`);
-    } catch (error) {
-      this._count(`${channel}.otel_api_failed`);
-      this._recordDeliveryFailure(event, error);
-      this._diagnostic(error);
-    }
     if (channel !== 'security' || !this.evidencePath || !entry.evidence) return;
     try {
       await this._ioRequest('append-evidence', {
@@ -512,76 +527,6 @@ export class Exporter {
       this._recordDeliveryFailure(event, error);
       this._diagnostic(error);
     }
-  }
-
-  async _emitOtel(body, event, contextEvent = event) {
-    const logger = await this._getLogger();
-    if (!logger || typeof logger.emit !== 'function')
-      throw new Error('otel_logs_unavailable');
-    const context = await this._otelContext(contextEvent);
-    const bound = logRecord(event);
-    const record = {
-      timestamp: [
-        Number(BigInt(bound.time_unix_nano) / 1000000000n),
-        Number(BigInt(bound.time_unix_nano) % 1000000000n),
-      ],
-      body,
-      severityText: 'INFO',
-      severityNumber: 9,
-      attributes: {
-        'event.name': asText(event.event_name),
-        ...bound.attributes,
-      },
-      eventName: asText(event.event_name),
-    };
-    if (context !== undefined) record.context = context;
-    logger.emit(record);
-  }
-
-  async _getLogger() {
-    if (this.explicitLogger && typeof this.explicitLogger.emit === 'function')
-      return this.explicitLogger;
-    if (
-      globalThis.__BEACON_SECURITY_LOGGER__ &&
-      typeof globalThis.__BEACON_SECURITY_LOGGER__.emit === 'function'
-    )
-      return globalThis.__BEACON_SECURITY_LOGGER__;
-    if (!this.loggerPromise) {
-      this.loggerPromise = import('@opentelemetry/api-logs')
-        .then(module => {
-          const api = module.logs || module.default || module;
-          const getLogger = api && api.getLogger;
-          return typeof getLogger === 'function'
-            ? getLogger.call(api, PRODUCT, VERSION)
-            : null;
-        })
-        .catch(() => null);
-    }
-    return this.loggerPromise;
-  }
-
-  async _otelContext(event) {
-    const traceId = asText(event.trace_id).toLowerCase();
-    const spanId = asText(event.span_id).toLowerCase();
-    const valid =
-      /^[0-9a-f]{32}$/.test(traceId) &&
-      /^[0-9a-f]{16}$/.test(spanId) &&
-      !/^0+$/.test(traceId) &&
-      !/^0+$/.test(spanId);
-    if (!this.apiPromise)
-      this.apiPromise = import('@opentelemetry/api').catch(() => null);
-    const module = await this.apiPromise;
-    const api = module?.default || module;
-    if (!api?.ROOT_CONTEXT || typeof api.trace?.setSpanContext !== 'function')
-      return undefined;
-    if (!valid) return api.ROOT_CONTEXT;
-    const flags = Number(event.trace_flags);
-    return api.trace.setSpanContext(api.ROOT_CONTEXT, {
-      traceId,
-      spanId,
-      traceFlags: Number.isFinite(flags) ? flags & 0xff : 0,
-      isRemote: false,
-    });
   }
 
   _discardPending(queue, channel) {

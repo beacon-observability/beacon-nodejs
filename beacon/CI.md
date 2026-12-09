@@ -84,7 +84,17 @@ replace runtime, ingestion, performance, upgrade, or rollback acceptance.
 in an isolated application. It verifies lazy native loading and failure isolation,
 short-lived native profiling, native ESM instrumentation with and without an
 existing loader, resource identity correlation, and signal handling. On supported
-Security runtimes it also terminates an active request and checks actual OTLP Logs
+Security runtimes it also terminates an active request and checks dedicated protobuf
 delivery before SDK shutdown. All receivers are local ephemeral HTTP servers.
 The workflow runs this check across the Beacon Node matrix; unsupported Security
 runtimes run the remaining preload/profiler checks.
+
+## Security wire conformance
+
+`node beacon/scripts/security-wire-bindings.mjs` checks the adopted spec pin,
+vendored source/vector checksums and generated descriptor drift. The Security
+conformance job includes all shared request/hash/PartialSuccess/receiver fixtures
+and real local HTTP/gRPC/TLS tests. `tests/integration/collector/run.sh` now runs
+the dedicated Security receivers; the ordinary OTel Logs fixture remains separate.
+See [the wire guide](../packages/security-nodejs/WIRE-PROTOCOL.md) for scope and
+backend-acceptance limits.

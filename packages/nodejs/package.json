@@ -57,7 +57,8 @@
     "@opentelemetry/auto-instrumentations-node": "^0.80.0",
     "@opentelemetry/core": "^2.11.0",
     "@opentelemetry/instrumentation": "^0.222.0",
-    "@opentelemetry/sdk-node": "^0.222.0"
+    "@opentelemetry/sdk-node": "^0.222.0",
+    "@opentelemetry/resources": "2.11.0"
   },
   "devDependencies": {
     "@types/node": "22.17.1"

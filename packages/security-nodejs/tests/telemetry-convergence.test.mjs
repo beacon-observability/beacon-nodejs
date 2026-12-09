@@ -9,6 +9,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { onlineEvent } from '../src/schema.mjs';
 import { dependencySnapshot } from '../src/sbom/snapshot.mjs';
+import { planSnapshot, validateRequest } from '../src/wire/model.mjs';
 import { Exporter } from '../src/exporter/index.mjs';
 
 const identity = {
@@ -33,6 +34,11 @@ addFormats(ajv);
 const validateEvent = ajv.compile(schema);
 
 function assertSchema(event) {
+  if (event.event_name === 'beacon.security.sbom.inventory') {
+    for (const request of planSnapshot(event, { resource: {} }, 1048576))
+      validateRequest('PublishSbomRequest', request);
+    return;
+  }
   assert.equal(
     validateEvent(event),
     true,
@@ -204,7 +210,7 @@ test('equal collection and resend intervals publish each valid inventory', async
   }
 });
 
-test('failed SBOM collection does not emit an empty replacement and can recover', async () => {
+test('failed local SBOM write does not suppress valid remote publication', async () => {
   const root = await mkdtemp(join(tmpdir(), 'beacon-inventory-failure-'));
   const output = join(root, 'application.cdx.json');
   await mkdir(output);
@@ -225,10 +231,13 @@ test('failed SBOM collection does not emit an empty replacement and can recover'
   try {
     worker.postMessage({ type: 'refresh' });
     await waitFor(() => messages.some(message => message.type === 'failure'));
-    assert.equal(
-      messages.filter(message => message.type === 'published').length,
-      0
-    );
+    await waitFor(() => messages.some(message => message.type === 'published'));
+    const publication = messages.find(message => message.type === 'published');
+    worker.postMessage({
+      type: 'inventory_admission',
+      publication: publication.publication,
+      admitted: true,
+    });
     assert.equal(
       messages.filter(message => message.type === 'event').length,
       0
@@ -253,8 +262,9 @@ test('failed SBOM collection does not emit an empty replacement and can recover'
 test('exporter sends only finding and inventory events', async () => {
   const logged = [];
   const exporter = new Exporter(identity);
-  exporter.explicitLogger = {
-    emit: event => logged.push(JSON.parse(event.body)),
+  exporter.remote.sbom.emit = event => {
+    logged.push(event);
+    return true;
   };
   try {
     assert.equal(
@@ -283,22 +293,6 @@ test('exporter sends only finding and inventory events', async () => {
     assert.equal(logged[0].schema_version, 2);
     assert.equal(logged[0].event_name, 'beacon.security.sbom.inventory');
     assert.deepEqual(logged[0].dependencies, []);
-    const validateBody = ajv.compile(
-      JSON.parse(
-        await readFile(
-          new URL(
-            './fixtures/spec/current/schemas/beacon-security-log-body-v1.schema.json',
-            import.meta.url
-          ),
-          'utf8'
-        )
-      )
-    );
-    assert.equal(
-      validateBody(logged[0]),
-      true,
-      ajv.errorsText(validateBody.errors)
-    );
   } finally {
     await exporter.close();
   }

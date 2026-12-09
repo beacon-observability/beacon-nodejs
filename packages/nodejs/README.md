@@ -45,6 +45,8 @@ the ESM preload entry point and explicitly select the application source root:
 ```bash
 export NODE_OPTIONS="--import @beacon-observability/nodejs/register"
 export BEACON_SECURITY_ENABLED=true
+export BEACON_SECURITY_EXPORTER_MODE=http
+export BEACON_SECURITY_EXPORTER_ENDPOINT=http://127.0.0.1:4318
 export BEACON_SECURITY_NODE_INCLUDE=/srv/app
 ```
 
@@ -62,6 +64,11 @@ The Security workspace provides a
 [Kubernetes Deployment example](../security-nodejs/examples/kubernetes/deployment.yaml)
 that bakes this complete package into the application image. It does not need a
 separate Security image, sidecar, or init container.
+
+Security remote export defaults to `none` and uses a dedicated Beacon Security
+receiver, independently of `OTEL_LOGS_EXPORTER`. See the
+[Security wire guide](../security-nodejs/WIRE-PROTOCOL.md) for HTTP/gRPC configuration,
+SDK Resource identity and delivery limits.
 
 ## Optional profiling
 
