@@ -44,13 +44,28 @@ Independent issue/spec review found four correctness gaps, all fixed and covered
 Transport attempts, completed responses, per-event acceptance/rejection, loss
 and backend visibility remain distinct diagnostic stages.
 
-## External acceptance limit
+## Backend acceptance
 
-No production backend acceptance is claimed by this validation. The available
-Owl credential context did not identify the requested target workspace and no
-authorized route to it was found. No other workspace's business data was queried
-and no live Security test data was sent. The user was asked for the correct
-target configuration while implementation and CI work continued.
+On 2026-12-09, source `d32109b61dadec0de91959ca189b172566382e66` passed
+actual application → DataKit → backend lookup for HTTP/protobuf and gRPC.
+The application used Express and a harmless fs.readFile, a real invocation span,
+Logs disabled, an asynchronous SDK Resource and typed programmatic attributes.
+DataKit was `2.20.0_iss-3465-new-proto`, commit `f0282b8b9c`.
+
+Each transport produced one searchable finding, three associated Trace spans and
+one current inventory containing all 100 loaded components across three parts.
+All 134 comparisons passed, including exact IDs/times, trace parents, typed
+Resource/command-attribute privacy, dependency multiplicity, part IDs and an
+independent Python canonical full-list SHA-256. No producer losses or receiver
+rejections were observed. Index visibility lagged transport acceptance.
+
+Native Owl workspace selection confirmed the user-authorized target before
+queries. DQL was validated and saved response success/partial/pagination flags
+were inspected. No raw credentials, unrelated rows or machine-specific paths
+are included here. Existing workspace dependencies used Resource 2.12.0 with
+NodeSDK 0.222.0 and Trace SDK 2.11.0; clean locked/packed installs are separately
+covered by CI. This positive application test does not certify receiver negative
+vectors, intermediate multipart states, durable delivery or workload overhead.
 
 CI results and GitHub review status must be checked against the final PR head;
 local success does not establish those outcomes or release publication.
