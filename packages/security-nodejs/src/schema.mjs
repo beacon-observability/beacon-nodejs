@@ -108,6 +108,8 @@ export function componentReference(value = {}) {
   if (!value?.name) return null;
   const result = { name: value.name, version: value.version || '' };
   if (value.hash) result.hash = value.hash;
+  for (const key of ['identity_hash', 'artifact_sha256'])
+    if (Object.hasOwn(value, key)) result[key] = value[key];
   return result;
 }
 
@@ -182,7 +184,8 @@ export function onlineEvent(value) {
       name: component.name,
       version: component.version || '',
     };
-    if (component.hash) result.component.hash = component.hash;
+    if (component.hash || component.artifact_sha256)
+      result.component.hash = component.hash || component.artifact_sha256;
   }
   if (value.run && Object.keys(value.run).length) result.run = value.run;
   if (value.triage?.decision && value.triage.decision !== 'unreviewed')

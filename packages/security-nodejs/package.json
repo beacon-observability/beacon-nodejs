@@ -26,7 +26,7 @@
   "scripts": {
     "test": "node --test 'tests/*.test.mjs'",
     "test:mixed-workload": "node --test tests/integration/mixed-workload.test.mjs",
-    "test:conformance": "node --test tests/schema-contract.test.mjs tests/siem.test.mjs tests/log-record.test.mjs"
+    "test:conformance": "node --test tests/schema-contract.test.mjs tests/siem.test.mjs tests/log-record.test.mjs tests/wire-conformance.test.mjs tests/wire-transport.test.mjs tests/wire-regressions.test.mjs"
   },
   "keywords": [
     "opentelemetry",
@@ -45,7 +45,8 @@
     "examples",
     "LICENSE",
     "README.md",
-    "security-spec.properties"
+    "security-spec.properties",
+    "WIRE-PROTOCOL.md"
   ],
   "peerDependencies": {
     "@opentelemetry/api": ">=1.9.0 <1.10.0"
@@ -60,7 +61,9 @@
     "@opentelemetry/core": "2.11.0",
     "@opentelemetry/instrumentation": "0.222.0",
     "import-in-the-middle": "3.5.1",
-    "require-in-the-middle": "8.0.1"
+    "require-in-the-middle": "8.0.1",
+    "@grpc/grpc-js": "1.14.7",
+    "protobufjs": "7.6.6"
   },
   "devDependencies": {
     "@jridgewell/gen-mapping": "0.3.13",

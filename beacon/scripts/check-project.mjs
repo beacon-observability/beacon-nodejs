@@ -155,8 +155,7 @@ check(
     'https://github.com/beacon-observability/beacon-spec' &&
     /^[0-9a-f]{40}$/.test(securityMigration.contract?.commit ?? '') &&
     securityMigration.contract?.schemaVersion === 2 &&
-    securityMigration.contract?.outputProfile ===
-      'beacon-security-log-body-v1' &&
+    securityMigration.contract?.outputProfile === 'beacon-security-proto-v1' &&
     securityMigration.contract?.fingerprintVersion === 1,
   'Beacon Security contract must be pinned to schema version 2 and fingerprint version 1'
 );
@@ -181,6 +180,19 @@ for (const [property, field] of [
     securitySpec[property] === String(securityMigration.contract?.[field]),
     `Security artifact provenance disagrees with migration lock: ${property}`
   );
+
+const securityWire = readJson('beacon/security-wire.lock.json');
+check(
+  securityWire.revision === securitySpec.revision &&
+    securityWire.outputProfile === securitySpec.outputProfile,
+  'Security wire pin must match artifact provenance'
+);
+check(
+  securitySpec.localRevision === securityMigration.localBinding.commit &&
+    securitySpec.localOutputProfile ===
+      securityMigration.localBinding.outputProfile,
+  'Retained local binding must remain pinned independently'
+);
 
 const traceDemo = readJson('examples/trace-profile-demo/package.json');
 check(

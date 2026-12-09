@@ -7,6 +7,10 @@ the exact adopted OpenTelemetry commit is recorded in
 
 ## Unreleased
 
+- Migrate Security findings and runtime SBOM from OTLP Logs to the dedicated
+  `beacon-security-proto-v1` HTTP/gRPC protocol, disabled remotely by default;
+  retain independent local diagnostics and CycloneDX output.
+
 ## 4.1.1 - 2026-12-04
 
 - Adopt OpenTelemetry JavaScript Contrib at `1c132aa96a5f4a45f639af540d08de7003600941` as the source baseline. The published Beacon runtime continues to use auto-instrumentation 0.80.x and OpenTelemetry Core 2.x.

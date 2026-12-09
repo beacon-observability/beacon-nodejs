@@ -1,0 +1,701 @@
+{
+  "nested": {
+    "beacon": {
+      "nested": {
+        "security": {
+          "nested": {
+            "v1": {
+              "options": {
+                "java_multiple_files": true,
+                "java_package": "io.beacon.security.proto.v1",
+                "java_outer_classname": "SbomProto",
+                "go_package": "github.com/beacon-observability/beacon-spec/gen/go/beacon/security/v1;securityv1",
+                "csharp_namespace": "Beacon.Security.V1"
+              },
+              "nested": {
+                "ExportContext": {
+                  "fields": {
+                    "producer": {
+                      "type": "ProducerInfo",
+                      "id": 1
+                    },
+                    "resource": {
+                      "type": "Resource",
+                      "id": 2
+                    },
+                    "scope": {
+                      "type": "InstrumentationScope",
+                      "id": 3
+                    }
+                  }
+                },
+                "ProducerInfo": {
+                  "fields": {
+                    "language": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "language_version": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "implementation": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "implementation_version": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "Resource": {
+                  "fields": {
+                    "attributes": {
+                      "rule": "repeated",
+                      "type": "KeyValue",
+                      "id": 1
+                    }
+                  }
+                },
+                "InstrumentationScope": {
+                  "fields": {
+                    "name": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "version": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "attributes": {
+                      "rule": "repeated",
+                      "type": "KeyValue",
+                      "id": 3
+                    }
+                  }
+                },
+                "KeyValue": {
+                  "fields": {
+                    "key": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "value": {
+                      "type": "AttributeValue",
+                      "id": 2
+                    }
+                  }
+                },
+                "AttributeValue": {
+                  "oneofs": {
+                    "value": {
+                      "oneof": [
+                        "string_value",
+                        "bool_value",
+                        "int_value",
+                        "double_value",
+                        "array_value",
+                        "kvlist_value",
+                        "bytes_value"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "string_value": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "bool_value": {
+                      "type": "bool",
+                      "id": 2
+                    },
+                    "int_value": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "double_value": {
+                      "type": "double",
+                      "id": 4
+                    },
+                    "array_value": {
+                      "type": "ArrayValue",
+                      "id": 5
+                    },
+                    "kvlist_value": {
+                      "type": "KeyValueList",
+                      "id": 6
+                    },
+                    "bytes_value": {
+                      "type": "bytes",
+                      "id": 7
+                    }
+                  }
+                },
+                "ArrayValue": {
+                  "fields": {
+                    "values": {
+                      "rule": "repeated",
+                      "type": "AttributeValue",
+                      "id": 1
+                    }
+                  }
+                },
+                "KeyValueList": {
+                  "fields": {
+                    "values": {
+                      "rule": "repeated",
+                      "type": "KeyValue",
+                      "id": 1
+                    }
+                  }
+                },
+                "Component": {
+                  "oneofs": {
+                    "_identity_hash": {
+                      "oneof": [
+                        "identity_hash"
+                      ]
+                    },
+                    "_artifact_sha256": {
+                      "oneof": [
+                        "artifact_sha256"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "name": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "version": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "identity_hash": {
+                      "type": "string",
+                      "id": 3,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "artifact_sha256": {
+                      "type": "string",
+                      "id": 4,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    }
+                  }
+                },
+                "SecurityExportService": {
+                  "methods": {
+                    "ExportFindings": {
+                      "requestType": "ExportFindingsRequest",
+                      "responseType": "ExportFindingsResponse"
+                    },
+                    "PublishSbom": {
+                      "requestType": "PublishSbomRequest",
+                      "responseType": "PublishSbomResponse"
+                    }
+                  }
+                },
+                "ExportFindingsRequest": {
+                  "fields": {
+                    "context": {
+                      "type": "ExportContext",
+                      "id": 1
+                    },
+                    "findings": {
+                      "rule": "repeated",
+                      "type": "Finding",
+                      "id": 2
+                    }
+                  }
+                },
+                "ExportFindingsResponse": {
+                  "fields": {
+                    "partial_success": {
+                      "type": "PartialSuccess",
+                      "id": 1
+                    }
+                  }
+                },
+                "PublishSbomRequest": {
+                  "oneofs": {
+                    "update": {
+                      "oneof": [
+                        "snapshot"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "context": {
+                      "type": "ExportContext",
+                      "id": 1
+                    },
+                    "snapshot": {
+                      "type": "SbomSnapshot",
+                      "id": 2
+                    }
+                  }
+                },
+                "PublishSbomResponse": {
+                  "fields": {
+                    "partial_success": {
+                      "type": "PartialSuccess",
+                      "id": 1
+                    }
+                  }
+                },
+                "PartialSuccess": {
+                  "fields": {
+                    "rejected_events": {
+                      "type": "uint32",
+                      "id": 1
+                    },
+                    "rejected": {
+                      "rule": "repeated",
+                      "type": "RejectedEvent",
+                      "id": 2
+                    },
+                    "error_message": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "retry_after_ms": {
+                      "type": "int64",
+                      "id": 4
+                    }
+                  }
+                },
+                "RejectedEvent": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "code": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "retryable": {
+                      "type": "bool",
+                      "id": 3
+                    },
+                    "message": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "Finding": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "time_unix_nano": {
+                      "type": "int64",
+                      "id": 2
+                    },
+                    "instance_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "finding_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "fingerprint_version": {
+                      "type": "uint32",
+                      "id": 5
+                    },
+                    "rule": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "precision": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "attack_evidence": {
+                      "type": "AttackEvidence",
+                      "id": 8
+                    },
+                    "request": {
+                      "type": "RequestContext",
+                      "id": 9
+                    },
+                    "sink": {
+                      "type": "SinkContext",
+                      "id": 10
+                    },
+                    "component": {
+                      "type": "Component",
+                      "id": 11
+                    },
+                    "trace": {
+                      "type": "TraceContext",
+                      "id": 12
+                    },
+                    "evidence": {
+                      "type": "Evidence",
+                      "id": 13
+                    },
+                    "coverage": {
+                      "type": "Coverage",
+                      "id": 14
+                    }
+                  }
+                },
+                "AttackEvidence": {
+                  "fields": {
+                    "status": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "RequestContext": {
+                  "oneofs": {
+                    "_status_code": {
+                      "oneof": [
+                        "status_code"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "method": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "route": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "status_code": {
+                      "type": "int32",
+                      "id": 3,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "error_type": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "SinkContext": {
+                  "fields": {
+                    "function": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "role": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "location": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "operation": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "path_role": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "input_part": {
+                      "type": "string",
+                      "id": 6
+                    }
+                  }
+                },
+                "TraceContext": {
+                  "fields": {
+                    "trace_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "span_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "trace_flags": {
+                      "type": "uint32",
+                      "id": 3
+                    }
+                  }
+                },
+                "Evidence": {
+                  "fields": {
+                    "sources": {
+                      "rule": "repeated",
+                      "type": "Source",
+                      "id": 1
+                    },
+                    "propagation": {
+                      "rule": "repeated",
+                      "type": "Propagation",
+                      "id": 2
+                    },
+                    "ranges": {
+                      "rule": "repeated",
+                      "type": "EvidenceRange",
+                      "id": 3
+                    },
+                    "stack": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "Source": {
+                  "oneofs": {
+                    "_value_length": {
+                      "oneof": [
+                        "value_length"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "name": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "location": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "value_type": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "value_length": {
+                      "type": "uint32",
+                      "id": 6,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    }
+                  }
+                },
+                "Propagation": {
+                  "oneofs": {
+                    "_parent_id": {
+                      "oneof": [
+                        "parent_id"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "id": {
+                      "type": "uint32",
+                      "id": 1
+                    },
+                    "parent_id": {
+                      "type": "uint32",
+                      "id": 2,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "source_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "operation": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "location": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "EvidenceRange": {
+                  "oneofs": {
+                    "_end": {
+                      "oneof": [
+                        "end"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "source_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "start": {
+                      "type": "uint64",
+                      "id": 2
+                    },
+                    "end": {
+                      "type": "uint64",
+                      "id": 3,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "exact": {
+                      "type": "bool",
+                      "id": 4
+                    },
+                    "unit": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "Coverage": {
+                  "oneofs": {
+                    "_evidence_sample_reason": {
+                      "oneof": [
+                        "evidence_sample_reason"
+                      ]
+                    },
+                    "_truncation_reason": {
+                      "oneof": [
+                        "truncation_reason"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "evidence_sampled": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "evidence_sample_reason": {
+                      "type": "string",
+                      "id": 2,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "collection_complete": {
+                      "type": "bool",
+                      "id": 3
+                    },
+                    "coverage_gaps": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 4
+                    },
+                    "truncated": {
+                      "type": "bool",
+                      "id": 5
+                    },
+                    "truncation_reason": {
+                      "type": "string",
+                      "id": 6,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    }
+                  }
+                },
+                "SbomSnapshot": {
+                  "oneofs": {
+                    "_started_at_unix_nano": {
+                      "oneof": [
+                        "started_at_unix_nano"
+                      ]
+                    },
+                    "_uptime_ms": {
+                      "oneof": [
+                        "uptime_ms"
+                      ]
+                    },
+                    "_part_index": {
+                      "oneof": [
+                        "part_index"
+                      ]
+                    },
+                    "_part_count": {
+                      "oneof": [
+                        "part_count"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "collection_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "time_unix_nano": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "instance_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "started_at_unix_nano": {
+                      "type": "int64",
+                      "id": 5,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "uptime_ms": {
+                      "type": "uint64",
+                      "id": 6,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "part_index": {
+                      "type": "uint32",
+                      "id": 7,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "part_count": {
+                      "type": "uint32",
+                      "id": 8,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "dependencies": {
+                      "rule": "repeated",
+                      "type": "Component",
+                      "id": 9
+                    },
+                    "snapshot_hash": {
+                      "type": "string",
+                      "id": 10
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

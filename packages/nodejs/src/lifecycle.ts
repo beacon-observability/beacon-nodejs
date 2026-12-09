@@ -13,3 +13,17 @@ export function setSecurityShutdown(shutdown: () => Promise<void>): void {
 export async function shutdownSecurity(): Promise<void> {
   await securityShutdown?.();
 }
+
+let securityResource:
+  | ((resource: import('@opentelemetry/resources').Resource) => void)
+  | undefined;
+export function setSecurityResourceReceiver(
+  receiver: NonNullable<typeof securityResource>
+): void {
+  securityResource = receiver;
+}
+export function publishSecurityResource(
+  resource: import('@opentelemetry/resources').Resource
+): void {
+  securityResource?.(resource);
+}

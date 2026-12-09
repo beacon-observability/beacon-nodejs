@@ -17,8 +17,8 @@ export NODE_OPTIONS="--import @beacon-observability/nodejs/register"
 export BEACON_SECURITY_ENABLED=true
 export BEACON_SECURITY_NODE_INCLUDE=/srv/app
 export OTEL_SERVICE_NAME=orders
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export BEACON_SECURITY_EXPORTER_MODE=http
+export BEACON_SECURITY_EXPORTER_ENDPOINT=http://127.0.0.1:4318
 node /srv/app/server.mjs
 ```
 
@@ -31,7 +31,7 @@ For Kubernetes, install the complete `@beacon-observability/nodejs` package in
 the application image and use the checked-in
 [Deployment example](examples/kubernetes/deployment.yaml). No Security sidecar
 or init container is required; the normal application container only needs the
-ESM preload and OTLP environment variables.
+ESM preload and dedicated Security exporter configuration.
 
 The language-neutral contract is pinned in
 [`security-spec.properties`](security-spec.properties), which pins the
@@ -83,36 +83,20 @@ has been validated.
 
 Apache 2.0
 
-## Security SIEM output
+## Security protocol output
 
-Security exports only `beacon.security.finding` and
-`beacon.security.sbom.inventory` through OpenTelemetry Logs. The pinned shared
-contract is schema v2 and fingerprint v1. A finding is emitted for each matched
-request, deduplicated by fingerprint within that request. Its stable `finding_id`
-groups the issue; its `occurrence_id` identifies this request. Trace and span
-context belongs to this occurrence. Missing trace context does not suppress a
-finding, and a trace ID does not guarantee that a backend retained the trace.
+Security exports findings and runtime SBOM snapshots through the dedicated
+`beacon.security.v1` HTTP/protobuf or gRPC service. Remote mode defaults to
+`none`; configure `BEACON_SECURITY_EXPORTER_MODE` and an endpoint that implements
+this service. It does not use or fall back to OpenTelemetry Logs.
+See [the wire protocol guide](WIRE-PROTOCOL.md) for canonical configuration,
+Resource injection, delivery semantics, generated bindings and validation limits.
 
-Current source exports compact single-line v2 JSON directly as the OTel Logs
-Body and optional evidence JSONL. `observed_at` moves to native event time and
-`occurrence_id` moves to log attribute `event_id`; other fields retain their
-original paths. `source` remains in both Body and attributes. Consumers parse Body
-once, with no SIEM envelope or `message` wrapper. Trace correlation uses
-`trace_id`, `span_id`, and integer `trace_flags`. `span_id` identifies the span
-active at detection; absent context is never fabricated.
-
-Inventory IDs retain the deterministic SHA-256 algorithm over the original
-logical event's collection time and part index. Retransmissions retain time and
-identity. Record and rate byte budgets and inventory partitioning use final UTF-8
-Body bytes. Findings retain explicit truncation flags when evidence must be
-reduced. If the reduced Body cannot fit, export records delivery loss. Inventory
-rejects an unrepresentable dependency instead of silently omitting it.
-
-This follows the revision in `security-spec.properties`. The wire format differs
-from the SIEM envelopes in 3.0.0 and the complete v2 events in 2.0.x. Body-only
-diagnostic archives omit event time and occurrence ID; use OTel metadata when
-those values are required. Service and tenant configuration remain Resource
-attributes; no service or runtime maps are added to Body.
+Each matched request retains its occurrence ID as wire `event_id`, unchanged
+fingerprint v1, attack evidence and invocation trace/span context. A missing span
+is not fabricated. Optional local evidence JSONL retains the prior compact v2
+body format; it is independent of remote protobuf export. Body-only archives
+omit native event time and occurrence ID.
 
 `BEACON_SECURITY_FINDINGS_SAMPLE_SECONDS` (default `300`) controls full evidence
 sampling independently of occurrence delivery and trace sampling. A sampled-out
@@ -139,8 +123,8 @@ local admission, the next valid collection retries the complete current list.
 Match the resend interval to the collection delay to publish every successful
 collection. Consumers assessing freshness should allow for the resend interval
 and normal collection delay. Consumers replace an inventory only after receiving
-all parts for one instance and native collection timestamp. Each inventory
-includes process `started_at` and collection-time uptime_ms.
+all parts for one instance and collection ID with a valid full-inventory hash. Each inventory
+includes known process start time and collection-time uptime.
 
 Opt-in `application.cdx.json` output is compact CycloneDX 1.7. Set
 `BEACON_SECURITY_SBOM_LOCAL_OUTPUT_MODE` to `package` to omit component locations
@@ -185,7 +169,7 @@ local counters do not represent confirmed attacks or exploit successes.
 
 ### Exporting findings without attack evidence
 
-Findings with `attack_evidence.status=no_evidence` are excluded from OpenTelemetry Logs and
+Findings with `attack_evidence.status=no_evidence` are excluded from remote Security export and
 the evidence JSONL stream by default. Set `BEACON_SECURITY_EXPORT_NO_EVIDENCE_ENABLED=true`
 to include them. `unknown` and `suspected` remain eligible for export, and SBOM inventories
 are unaffected. Filtering happens before queue admission and is not counted as export loss.
@@ -194,21 +178,10 @@ finding snapshots and span summaries can retain observations excluded from event
 This changes the previous default, which exported all three statuses. `no_evidence` remains
 a classification, not a safety verdict.
 
-## Current Security log binding
+## Adopted wire and retained local contracts
 
-Current source pins Security specification
-`e6cc821991b8e7ae5ac73937fe36dee3a197f868` and output profile
-`beacon-security-log-body-v1`. Each OTel LogRecord Body is compact single-line v2
-JSON. Only `observed_at` and `occurrence_id` move out of Body: event time uses the
-native timestamp, and occurrence identity uses log attribute `event_id`.
-`source` stays in Body and attributes. All remaining fields retain their original
-paths; there is no SIEM envelope or `message` wrapper. Inventory IDs are computed
-from the original logical event before compaction. Retransmissions retain time
-and identity. Body byte budgets and multipart planning use the final UTF-8 JSON.
-This source change does not establish acceptance for previously published releases.
-
-Finding and inventory logs include `language_version` with the value of
-`process.versions.node`, for example `24.16.0`.
-
-Body-only diagnostic files omit event time and occurrence ID; retain native log
-metadata separately when those values are required.
+Current source pins beacon-spec `32f53856e702a7fa215f8f8a0bbca2c246a93c4f`
+and remote output profile `beacon-security-proto-v1`. Local schema 2 and fingerprint
+v1 remain independent of the protobuf package version. The previous local JSON
+binding pin is retained separately in `security-spec.properties`; historical
+release documentation does not establish support for this source change.

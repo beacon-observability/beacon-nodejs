@@ -18,7 +18,7 @@ const identity = {
 const key = 'BEACON_SECURITY_EXPORT_NO_EVIDENCE_ENABLED';
 
 for (const setting of [undefined, 'false', 'invalid', 'true']) {
-  test(`export policy covers OTel, JSONL, and queue admission (${setting})`, async () => {
+  test(`export policy covers remote admission, JSONL, and queue admission (${setting})`, async () => {
     const original = process.env[key];
     if (setting === undefined) delete process.env[key];
     else process.env[key] = setting;
@@ -28,15 +28,11 @@ for (const setting of [undefined, 'false', 'invalid', 'true']) {
     const keepAlive = setInterval(() => {}, 1000);
     const exporter = new Exporter(identity, 'policy', output);
     const logged = [];
-    exporter.explicitLogger = {
-      emit: record =>
-        logged.push({
-          ...JSON.parse(record.body),
-          ...(record.eventName === 'beacon.security.finding'
-            ? { occurrence_id: record.attributes.event_id }
-            : {}),
-        }),
-    };
+    for (const channel of Object.values(exporter.remote))
+      channel.emit = event => {
+        logged.push(event);
+        return true;
+      };
     try {
       for (const status of ['no_evidence', 'unknown', 'suspected']) {
         assert.equal(
@@ -104,15 +100,11 @@ for (const [fragment, status] of [
     const keepAlive = setInterval(() => {}, 1000);
     const exporter = new Exporter(identity, 'upgrade');
     const logged = [];
-    exporter.explicitLogger = {
-      emit: record =>
-        logged.push({
-          ...JSON.parse(record.body),
-          ...(record.eventName === 'beacon.security.finding'
-            ? { occurrence_id: record.attributes.event_id }
-            : {}),
-        }),
-    };
+    for (const channel of Object.values(exporter.remote))
+      channel.emit = event => {
+        logged.push(event);
+        return true;
+      };
     const state = new SecurityState(identity);
     exporter.ledger.begin(state);
     try {

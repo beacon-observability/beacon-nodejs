@@ -4,20 +4,16 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { logs } from '@opentelemetry/api-logs';
-import {
-  LoggerProvider,
-  BatchLogRecordProcessor,
-} from '@opentelemetry/sdk-logs';
-import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
+import { gunzipSync } from 'node:zlib';
+import { decode, encode } from '../src/wire/codec.mjs';
 
 process.env.BEACON_SECURITY_EXPORT_NO_EVIDENCE_ENABLED = 'true';
 process.env.BEACON_SECURITY_ENABLED = 'true';
 process.env.BEACON_SECURITY_NODE_INCLUDE = process.cwd();
 process.env.BEACON_SECURITY_LOCAL_OUTPUT_ENABLED = 'false';
 process.env.OTEL_LOGS_EXPORTER = 'none';
+const { validateFinding } = await import('../src/wire/model.mjs');
+const { setSecurityResource } = await import('../src/wire/channel.mjs');
 const { RuntimeLedger } = await import('../src/exporter/ledger.mjs');
 const { Exporter } = await import('../src/exporter/index.mjs');
 const { SecurityState } = await import('../src/core/state.mjs');
@@ -27,23 +23,6 @@ const identity = {
   instance_id: '11111111-1111-4111-8111-111111111111',
   runtime: { language: 'javascript' },
 };
-const schema = JSON.parse(
-  await readFile(
-    new URL(
-      './fixtures/spec/current/schemas/beacon-security-event-v2.schema.json',
-      import.meta.url
-    ),
-    'utf8'
-  )
-);
-const ajv = new Ajv2020({
-  allErrors: true,
-  strict: true,
-  strictRequired: false,
-});
-addFormats(ajv);
-const validateEvent = ajv.compile(schema);
-
 function occurrence(ledger, index, location = 'query', fragment) {
   const state = new SecurityState(identity);
   ledger.begin(state);
@@ -150,117 +129,63 @@ test('interleaved asynchronous requests retain independent IDs and context', asy
 });
 
 for (const fragments of [undefined, ['12', '1 OR 1=1', '14']]) {
-  test(`occurrences reach a real OTLP HTTP receiver (attack analysis: ${Boolean(fragments)})`, async () => {
+  test(`occurrences reach a real Security HTTP receiver (attack analysis: ${Boolean(fragments)})`, async () => {
     if (fragments) process.env.BEACON_SECURITY_ANALYSIS_SQL_DIALECT = 'ansi';
     else delete process.env.BEACON_SECURITY_ANALYSIS_SQL_DIALECT;
     const received = [];
     const server = http.createServer(async (request, response) => {
+      assert.equal(request.url, '/v1/security/findings');
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
-      const body = JSON.parse(Buffer.concat(chunks).toString());
-      for (const resource of body.resourceLogs || [])
-        for (const scope of resource.scopeLogs || [])
-          received.push(...(scope.logRecords || []));
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end('{}');
+      let bytes = Buffer.concat(chunks);
+      if (request.headers['content-encoding'] === 'gzip')
+        bytes = gunzipSync(bytes);
+      received.push(...decode('ExportFindingsRequest', bytes).findings);
+      response.writeHead(200, { 'content-type': 'application/x-protobuf' });
+      response.end(encode('ExportFindingsResponse', {}));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const output = await mkdtemp(join(tmpdir(), 'security-occurrences-'));
-    const provider = new LoggerProvider({
-      processors: [
-        new BatchLogRecordProcessor({
-          exporter: new OTLPLogExporter({
-            url: `http://127.0.0.1:${server.address().port}/v1/logs`,
-          }),
-        }),
-      ],
-    });
-    logs.setGlobalLoggerProvider(provider);
-    const exporter = new Exporter(identity, 'otlp-occurrences', output);
+    process.env.BEACON_SECURITY_EXPORTER_MODE = 'http';
+    process.env.BEACON_SECURITY_EXPORTER_ENDPOINT = `http://127.0.0.1:${server.address().port}`;
+    setSecurityResource({ attributes: { 'service.name': 'occurrences' } });
+    const exporter = new Exporter(identity, 'wire-occurrences', output);
     try {
-      await exporter.initialization;
-      for (const index of [1, 2, 3])
-        assert.equal(
-          exporter.emit(
-            occurrence(exporter.ledger, index, 'query', fragments?.[index - 1]),
-            { evidence: true }
-          ),
-          true
+      const events = [];
+      for (const index of [1, 2, 3]) {
+        const event = occurrence(
+          exporter.ledger,
+          index,
+          'query',
+          fragments?.[index - 1]
         );
+        events.push(event);
+        assert.equal(exporter.emit(event, { evidence: true }), true);
+      }
       await exporter.close(5000);
-      await provider.forceFlush();
-      const findings = received
-        .map(log => ({
-          log,
-          event: JSON.parse(log.body.stringValue),
-        }))
-        .filter(({ event }) => event.event_name === 'beacon.security.finding');
-      assert.equal(
-        findings.length,
-        3,
-        JSON.stringify({
-          counters: exporter.counters,
-          received: received.map(
-            log => JSON.parse(log.body.stringValue).event_name
-          ),
-        })
-      );
-      const validateBody =
-        ajv.getSchema(
-          'https://github.com/beacon-observability/beacon-security-spec/raw/main/schemas/beacon-security-log-body-v1.schema.json'
-        ) ||
-        ajv.compile(
-          JSON.parse(
-            await readFile(
-              new URL(
-                './fixtures/spec/current/schemas/beacon-security-log-body-v1.schema.json',
-                import.meta.url
-              ),
-              'utf8'
-            )
-          )
-        );
-      for (const { event } of findings)
-        assert.equal(
-          validateBody(event),
-          true,
-          ajv.errorsText(validateBody.errors)
-        );
-      assert.equal(
-        new Set(findings.map(({ event }) => event.finding_id)).size,
-        1
-      );
-      assert.equal(
-        new Set(
-          findings.map(
-            ({ log }) =>
-              log.attributes.find(attribute => attribute.key === 'event_id')
-                .value.stringValue
-          )
-        ).size,
-        3
+      assert.equal(received.length, 3, JSON.stringify(exporter.counters));
+      received.forEach(validateFinding);
+      assert.equal(new Set(received.map(row => row.finding_id)).size, 1);
+      assert.equal(new Set(received.map(row => row.event_id)).size, 3);
+      assert.deepEqual(
+        received.map(row => row.event_id),
+        events.map(row => row.occurrence_id)
       );
       assert.deepEqual(
-        findings.map(({ event }) => event.evidence_sampled),
+        received.map(row => row.coverage.evidence_sampled ?? false),
         [true, Boolean(fragments), false]
       );
-      if (fragments) {
+      if (fragments)
         assert.deepEqual(
-          findings.map(({ event }) => event.attack_evidence.status),
+          received.map(row => row.attack_evidence.status),
           ['no_evidence', 'suspected', 'no_evidence']
         );
-        for (const { event } of findings)
-          assert.equal(event.attack_evidence.outcome, undefined);
-      }
-      // No active invocation span was installed by this direct state fixture.
-      for (const { log, event } of findings) {
-        assert.equal(event.span_id, undefined);
-        assert.ok(!log.spanId || /^0+$/.test(log.spanId));
-      }
+      for (const row of received)
+        assert.equal(row.trace, undefined, 'no fabricated invocation span');
     } finally {
       await exporter.close(1000);
-      await provider.shutdown();
-      logs.disable();
+      delete process.env.BEACON_SECURITY_EXPORTER_MODE;
+      delete process.env.BEACON_SECURITY_EXPORTER_ENDPOINT;
       await new Promise(resolve => server.close(resolve));
       await rm(output, { recursive: true, force: true });
     }

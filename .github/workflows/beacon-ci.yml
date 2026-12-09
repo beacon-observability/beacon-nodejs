@@ -35,6 +35,8 @@ jobs:
         run: node beacon/scripts/check-project.mjs
       - name: Install pinned dependencies on Node.js 24
         run: npm ci
+      - name: Verify generated Security wire bindings and shared fixtures
+        run: node beacon/scripts/security-wire-bindings.mjs
       - name: Compile Beacon packages
         run: |
           npm run version:update --workspace=@opentelemetry/instrumentation-express

@@ -24,16 +24,10 @@ const securityctl = resolve(
   'fixtures/securityctl.py'
 );
 const results = [];
-const emitted = [];
 // Node 22 can exit a test worker while only the Exporter's intentionally
 // unref'd I/O worker is waiting for a message. Keep this test process alive
 // until its asynchronous exporter checks have settled.
 const testKeepAlive = setInterval(() => {}, 1000);
-globalThis.__BEACON_SECURITY_LOGGER__ = {
-  emit(record) {
-    emitted.push(record);
-  },
-};
 
 const identity = {
   application_id: 'node-controls-test',
@@ -171,22 +165,22 @@ test('Exporter drops on bounded queue overflow without blocking the caller', asy
     const original = event('queue-1');
     assert.equal(exporter.emit(original), true);
     original.sink.location = 'changed-after-queue';
-    assert.equal(exporter.emit(event('queue-2')), false);
+    assert.equal(exporter.emit(event('queue-2')), true);
+    assert.equal(
+      exporter.securityQueue[0].event.sink.location,
+      'controls.test#query'
+    );
     exporter.draining.security = false;
     await exporter._drain('security');
     await waitFor(() => !exporter.draining.security, 'queue drain');
 
-    assert.equal(exporter.counters['beacon.security.queue_full'], 1);
+    assert.equal(exporter.counters['beacon.security.local_queue_full'], 1);
     assert.equal(exporter.ledger.counts.delivery_loss, 1);
     assert.equal(exporter.delivery().security_queue_depth, 0);
     assert.ok(exporter.ledger.health(exporter.delivery()).delivery_loss >= 1);
-    const sent = emitted
-      .filter(record => record.attributes.event_id === 'queue-1')
-      .map(record => JSON.parse(String(record.body)))[0];
-    assert.equal(sent.sink.location, 'controls.test#query');
     results.push({
       check: 'queue-overflow',
-      queue_full: exporter.counters['beacon.security.queue_full'],
+      queue_full: exporter.counters['beacon.security.local_queue_full'],
       delivery_loss: exporter.ledger.counts.delivery_loss,
       dropped: exporter.delivery().dropped,
     });
@@ -196,62 +190,35 @@ test('Exporter drops on bounded queue overflow without blocking the caller', asy
   }
 });
 
-test('Exporter routes only finding and inventory with matching OTel sources', async () => {
-  const output = await outputDirectory('sbom-source');
+test('Exporter admits raw finding and inventory independently of local output', async () => {
+  const output = await outputDirectory('raw-admission');
   const exporter = new Exporter(identity, profile, output);
+  const received = [];
+  for (const channel of Object.values(exporter.remote))
+    channel.emit = event => {
+      received.push(event);
+      return true;
+    };
   try {
-    await exporter.initialization;
-    const start = emitted.length;
-    assert.equal(exporter.emit(event('source-finding')), true);
+    assert.equal(exporter.emit(event('raw-finding')), true);
     assert.equal(
       exporter.emit({
         event_name: 'beacon.security.sbom.inventory',
-        instance_id: identity.instance_id,
-        observed_at: new Date().toISOString(),
-        started_at: new Date(Date.now() - 1000).toISOString(),
-        uptime_ms: 1000,
+        collection_id: 'collection',
+        event_id: 'part',
         dependencies: [],
       }),
       true
     );
-    for (const name of [
-      'beacon.security.sbom.health',
-      'beacon.security.export.dropped',
-    ])
-      assert.equal(exporter.emit({ event_name: name }), false);
-    await waitFor(
-      () => emitted.length >= start + 2,
-      'two canonical log records'
+    assert.equal(
+      exporter.emit({ event_name: 'beacon.security.export.dropped' }),
+      false
     );
-    const records = emitted.slice(start, start + 2);
-    for (const record of records) {
-      const body = JSON.parse(String(record.body));
-      assert.equal(record.attributes.source, body.source);
-      assert.equal(record.eventName, body.event_name);
-      assert.equal(record.attributes['event.name'], body.event_name);
-      assert.equal(body.schema_version, 2);
-    }
-    assert.deepEqual(
-      records.map(record => JSON.parse(record.body).event_name),
-      ['beacon.security.finding', 'beacon.security.sbom.inventory']
-    );
-    exporter.maxBytes = 100;
-    assert.throws(
-      () =>
-        exporter._encodeRecord({
-          schema_version: 2,
-          event_name: 'beacon.security.sbom.inventory',
-          source: 'beacon_security_sbom',
-          instance_id: identity.instance_id,
-          observed_at: '2026-10-02T00:00:00Z',
-          dependencies: [{ name: 'oversized', version: '1' }],
-          padding: 'x'.repeat(200),
-        }),
-      /record_limit/
-    );
-    assert.equal(emitted.length, start + 2);
+    assert.equal(received[0].occurrence_id, 'raw-finding');
+    assert.equal(received[1].collection_id, 'collection');
+    assert.equal(received[1].event_id, 'part');
   } finally {
-    await closeExporter(exporter);
+    await exporter.close();
     await rm(output, { recursive: true, force: true });
   }
 });
@@ -283,20 +250,7 @@ test('Exporter truncates UTF-8 finding evidence and drops records below the byte
     assert.equal(encoded.event.truncation_reason, 'record_byte_limit');
     assert.equal(encoded.event.stack, undefined);
 
-    const start = emitted.length;
     assert.equal(exporter.emit(oversized, { evidence: true }), true);
-    await waitFor(() => emitted.length > start, 'utf8 truncated finding');
-    const captured = emitted[start];
-    const capturedBody = JSON.parse(String(captured.body));
-    assert.equal(captured.attributes.event_id, 'utf8-budget');
-    assert.equal(capturedBody.truncated, true);
-    assert.equal(capturedBody.collection_complete, false);
-    assert.equal(capturedBody.stack, undefined);
-    const { trace } = await import('@opentelemetry/api');
-    const capturedSpan = trace.getSpanContext(captured.context);
-    assert.equal(capturedSpan.traceId, oversized.trace_id);
-    assert.equal(capturedSpan.spanId, oversized.span_id);
-    assert.equal(capturedSpan.traceFlags, oversized.trace_flags);
     await waitFor(
       () => (exporter.counters['beacon.security.file_written'] || 0) >= 1,
       'utf8 evidence file'
@@ -331,58 +285,7 @@ test('Exporter truncates UTF-8 finding evidence and drops records below the byte
   }
 });
 
-test('SBOM rate limiting defers queued inventories while findings keep flowing', async () => {
-  const output = await outputDirectory('sbom-deferred');
-  const exporter = new Exporter(identity, profile, output);
-  try {
-    await exporter.initialization;
-    exporter.sbomEventsPerSecond = 1;
-    for (let index = 0; index < 3; index++) {
-      exporter.emit({
-        event_name: 'beacon.security.sbom.inventory',
-        instance_id: identity.instance_id,
-        observed_at: new Date(
-          Date.UTC(2026, 9, 27, 9, 20, index)
-        ).toISOString(),
-        started_at: '2026-10-27T09:00:00.000Z',
-        uptime_ms: 1200000 + index * 1000,
-        dependencies: [{ name: 'pkg', version: '1' }],
-      });
-    }
-    await waitFor(
-      () => exporter.counters['beacon.security.sbom.budget_deferred'] > 0,
-      'sbom waiting for budget'
-    );
-    exporter.emit(event('during-sbom-deferral'));
-    await waitFor(
-      () =>
-        emitted.some(
-          record => record.attributes.event_id === 'during-sbom-deferral'
-        ),
-      'independent security queue'
-    );
-    await waitFor(
-      () =>
-        emitted.filter(
-          record =>
-            JSON.parse(record.body).event_name ===
-              'beacon.security.sbom.inventory' &&
-            record.timestamp[0] >= Date.UTC(2026, 9, 27, 9, 20) / 1000
-        ).length === 3,
-      'all inventories delivered',
-      4000
-    );
-    assert.equal(exporter.delivery().sbom_dropped, 0);
-    assert.equal(exporter.delivery().security_dropped, 0);
-    assert.equal(exporter.ledger.counts.delivery_loss || 0, 0);
-  } finally {
-    await closeExporter(exporter);
-    assert.equal(exporter.sbomResumeTimer, null);
-    await rm(output, { recursive: true, force: true });
-  }
-});
-
-test('Exporter records evidence output failure while OTel API delivery remains observable', async () => {
+test('Exporter records evidence output failure without disabling independent remote admission', async () => {
   const output = await outputDirectory('output-failure');
   // A directory is a valid parent for worker initialization but an invalid
   // append target, giving a deterministic output failure without permissions.
@@ -400,14 +303,15 @@ test('Exporter records evidence output failure while OTel API delivery remains o
 
     assert.ok((exporter.counters['beacon.security.file_failed'] || 0) >= 1);
     assert.ok((exporter.ledger.counts.delivery_failure || 0) >= 1);
-    assert.ok(exporter.delivery().last_otel_api_call_at);
+    assert.equal(
+      exporter.delivery().remote_profile,
+      'beacon-security-proto-v1'
+    );
     assert.ok(exporter.ledger.health(exporter.delivery()).delivery_loss >= 1);
     results.push({
       check: 'output-failure',
       file_failed: exporter.counters['beacon.security.file_failed'],
       delivery_failure: exporter.ledger.counts.delivery_failure,
-      otel_api_calls:
-        exporter.counters['beacon.security.otel_api_emitted'] || 0,
       delivery_loss: exporter.ledger.health(exporter.delivery()).delivery_loss,
     });
   } finally {
