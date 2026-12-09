@@ -47,10 +47,10 @@ and backend visibility remain distinct diagnostic stages.
 ## Backend acceptance
 
 On 2026-12-09, source `d32109b61dadec0de91959ca189b172566382e66` passed
-actual application → DataKit → backend lookup for HTTP/protobuf and gRPC.
+actual application → local receiver → backend lookup for HTTP/protobuf and gRPC.
 The application used Express and a harmless fs.readFile, a real invocation span,
 Logs disabled, an asynchronous SDK Resource and typed programmatic attributes.
-DataKit was `2.20.0_iss-3465-new-proto`, commit `f0282b8b9c`.
+Receiver version was `2.20.0_iss-3465-new-proto`, commit `f0282b8b9c`.
 
 Each transport produced one searchable finding, three associated Trace spans and
 one current inventory containing all 100 loaded components across three parts.
