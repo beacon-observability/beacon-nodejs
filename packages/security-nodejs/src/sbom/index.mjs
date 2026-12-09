@@ -415,10 +415,11 @@ export class SbomInventory {
         return;
       }
       timer = setTimeout(() => {
-        worker
-          .terminate()
-          .catch(() => undefined)
-          .finally(finish);
+        // OS-backed sync scans may defer thread termination. Bound the caller
+        // independently and let the unreferenced thread finish cancellation.
+        worker.unref?.();
+        void worker.terminate().catch(() => undefined);
+        finish();
       }, timeout);
     });
   }

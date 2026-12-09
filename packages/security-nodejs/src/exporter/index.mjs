@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 
 import { flag, limit, text } from '../config.mjs';
-import { logRecord } from '../log-record.mjs';
+import { boundedRecord } from './bounded-record.mjs';
 import { RuntimeLedger } from './ledger.mjs';
 import { RemoteChannel } from '../wire/channel.mjs';
 
@@ -148,8 +148,6 @@ export class Exporter {
     this.workerFailed = null;
     this.ioRequests = new Map();
     this.ioSequence = 0;
-    this.loggerPromise = null;
-    this.apiPromise = null;
     this.remote = Object.fromEntries(
       ['findings', 'sbom'].map(signal => [
         signal,
@@ -255,6 +253,10 @@ export class Exporter {
       sbom_queue_depth: this.sbomQueue.length,
       last_file_write_at: isoFromSeconds(this.lastFileWrite),
       remote_profile: 'beacon-security-proto-v1',
+      remote_findings_queue_depth: this.remote.findings.queue.length,
+      remote_sbom_queue_depth: this.remote.sbom.queue.length,
+      remote_findings_pending_bytes: this.remote.findings.bytes,
+      remote_sbom_pending_bytes: this.remote.sbom.bytes,
       evidence_file: this.evidencePath || 'disabled',
       backend_acknowledgement: 'unknown',
       remote_semantics: 'accepted_is_not_backend_query_visibility',
@@ -307,7 +309,11 @@ export class Exporter {
       try {
         await this._ioRequest('close', {}, Math.max(1, remaining()));
       } catch {
-        await this.worker.terminate().catch(() => {});
+        this.worker.unref();
+        await withTimeout(
+          this.worker.terminate(),
+          Math.max(1, remaining())
+        ).catch(() => {});
       }
     }
   }
@@ -461,37 +467,7 @@ export class Exporter {
   }
 
   _encodeRecord(event) {
-    // emit() already owns a detached copy. Encoding must not clone its graph again.
-    const original = event;
-    let encoded = logRecord(original).body;
-    if (Buffer.byteLength(encoded) <= this.maxBytes)
-      return {
-        event: original,
-        bytes: Buffer.from(encoded, 'utf8'),
-        truncated: false,
-      };
-    if (original.event_name !== 'beacon.security.finding') {
-      this._count('record_too_large');
-      throw new Error('record_limit');
-    }
-    const reduced = { ...original };
-    for (const field of ['propagation', 'ranges', 'sources', 'stack']) {
-      delete reduced[field];
-    }
-    reduced.evidence_sampled = false;
-    reduced.evidence_sample_reason = 'record_byte_limit';
-    reduced.collection_complete = false;
-    reduced.truncated = true;
-    reduced.truncation_reason = 'record_byte_limit';
-    encoded = logRecord(reduced).body;
-    if (Buffer.byteLength(encoded) <= this.maxBytes)
-      return {
-        event: reduced,
-        bytes: Buffer.from(encoded, 'utf8'),
-        truncated: true,
-      };
-    this._count('record_too_large');
-    throw new Error('record_limit');
+    return boundedRecord(event, this.maxBytes);
   }
 
   _withinBudget(channel, bytes, eventsLimit, bytesLimit, event) {

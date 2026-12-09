@@ -183,10 +183,16 @@ export class WireTransport {
           signal.removeEventListener('abort', abort);
           if (error) {
             // Quota exhaustion is retryable; only an explicit message-size status permits splitting.
+            const details = error.details || '';
+            const quota =
+              /quota|rate[ -]?limit|byte[ -]?rate|per[ -]?second|throttl/i.test(
+                details
+              );
             const size =
               error.code === grpc.status.RESOURCE_EXHAUSTED &&
-              /(?:message|payload).*(?:larger|exceed|size)|received message larger/i.test(
-                error.details || ''
+              !quota &&
+              /(?:received|sent) message larger than|(?:message|payload) size (?:exceeds|exceeded|limit)|(?:message|payload) (?:larger than|exceeds (?:the )?(?:maximum|max|allowed))|max(?:imum)? (?:message|payload) size/i.test(
+                details
               );
             reject(
               new TransportError(
@@ -219,7 +225,12 @@ export class WireTransport {
 export async function deliver(
   transport,
   initial,
-  { signal, onAccepted = () => {}, onLost = () => {} } = {}
+  {
+    signal,
+    onAccepted = () => {},
+    onLost = () => {},
+    onDiagnostic = () => {},
+  } = {}
 ) {
   const config = transport.config;
   const deadline = performance.now() + config.elapsed;
@@ -238,12 +249,15 @@ export async function deliver(
     const remaining = deadline - performance.now();
     if (remaining <= 0) break;
     try {
+      onDiagnostic('attempted');
       const response = await transport.send(
         pending,
         Math.min(remaining, config.timeout),
         signal
       );
+      onDiagnostic('transport_completed');
       const result = partialSuccess(response.response, ids(pending));
+      onDiagnostic('rejected', result.retry.length + result.failed.length);
       onAccepted(result.accepted.length);
       onLost(result.failed.length);
       delay = Math.max(response.delay, result.delay);
@@ -257,6 +271,13 @@ export async function deliver(
           }
         : pending;
     } catch (error) {
+      onDiagnostic(
+        error.tooLarge
+          ? 'size_rejected'
+          : error.retryable
+            ? 'retryable_failure'
+            : 'terminal_failure'
+      );
       if (error.tooLarge && finding && pending.findings.length > 1) {
         // Recurse with the same remaining operation budget and remaining attempt cap.
         const half = Math.ceil(pending.findings.length / 2);
@@ -273,7 +294,7 @@ export async function deliver(
           await deliver(
             child,
             { ...pending, findings: rows },
-            { signal, onAccepted, onLost }
+            { signal, onAccepted, onLost, onDiagnostic }
           );
         }
         return;

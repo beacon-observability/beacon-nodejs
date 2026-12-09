@@ -443,12 +443,13 @@ test('HTTP and gRPC verify custom CA and mutual TLS', async () => {
 });
 test('SBOM network/encoding work cannot stall finding worker; shutdown and crash loss counted once', async () => {
   const received = [];
+  let sbomStarted = false;
   const server = http.createServer(async (req, res) => {
     const bytes = await body(req);
     if (req.url.endsWith('/findings')) {
       received.push(decode('ExportFindingsRequest', bytes));
       reply(res, 'ExportFindingsResponse');
-    }
+    } else sbomStarted = true;
     // SBOM response intentionally never completes.
   });
   const env = { ...process.env };
@@ -477,8 +478,13 @@ test('SBOM network/encoding work cannot stall finding worker; shutdown and crash
         version: '1',
       })),
     });
+    const waiting = Date.now() + 3000;
+    while (!sbomStarted && Date.now() < waiting)
+      await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(sbomStarted, true, 'SBOM network request must be in flight');
     const source = request.findings[0];
     findings.emit({
+      event_name: 'beacon.security.finding',
       occurrence_id: source.event_id,
       observed_at: '2026-10-02T00:00:00Z',
       instance_id: source.instance_id,

@@ -34,6 +34,7 @@ export class RemoteChannel {
       this.config = exporterConfig(signal);
     } catch {
       this.config = { enabled: false };
+      this.invalidConfiguration = true;
       count('configuration_invalid', 1);
     }
     if (!this.config.enabled) return;
@@ -62,7 +63,7 @@ export class RemoteChannel {
     void exportContext(value, instrumentationScope)
       .then(context => {
         if (this.revision !== revision || this.closed) return;
-        if (serialize(context).length > this.config.maxBytes) {
+        if (serialize(context).length > this.maxBytes) {
           this.count('resource_invalid', 1);
           return;
         }
@@ -74,6 +75,10 @@ export class RemoteChannel {
       });
   }
   emit(event) {
+    if (this.invalidConfiguration) {
+      this.count('lost', 1);
+      return false;
+    }
     if (!this.config.enabled) return true;
     if (!this.accepting || this.failed) {
       this.count('lost', 1);
@@ -157,6 +162,8 @@ export class RemoteChannel {
   }
   onMessage(message) {
     if (!this.active) return;
+    if (message.type === 'diagnostic')
+      this.count(message.name, message.amount ?? 1);
     if (message.type === 'planned') this.active.count = message.count;
     if (message.type === 'progress') {
       const accepted = Math.min(this.active.count, message.accepted || 0);

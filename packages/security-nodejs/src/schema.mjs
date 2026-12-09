@@ -184,7 +184,8 @@ export function onlineEvent(value) {
       name: component.name,
       version: component.version || '',
     };
-    if (component.hash) result.component.hash = component.hash;
+    if (component.hash || component.artifact_sha256)
+      result.component.hash = component.hash || component.artifact_sha256;
   }
   if (value.run && Object.keys(value.run).length) result.run = value.run;
   if (value.triage?.decision && value.triage.decision !== 'unreviewed')

@@ -2,11 +2,39 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { WireTransport, deliver } from './transport.mjs';
 import { finding, planSnapshot } from './model.mjs';
 import { encode } from './codec.mjs';
+import { limit } from '../config.mjs';
+import { boundedRecord } from '../exporter/bounded-record.mjs';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const { config, signal: family } = workerData;
 const transport = new WireTransport(config, family);
 const controller = new AbortController();
 let busy = false;
+const eventsPerSecond = limit(
+  `beacon.security.export.${family === 'sbom' ? 'sbom' : 'security'}.events-per-second`,
+  family === 'sbom' ? 200 : 100
+);
+const bytesPerSecond = limit(
+  `beacon.security.export.${family === 'sbom' ? 'sbom' : 'security'}.bytes-per-second`,
+  family === 'sbom' ? 262144 : 524288
+);
+const evidenceBytes = limit('beacon.security.evidence.max.bytes', 65536);
+const budget = { until: 0, events: 0, bytes: 0 };
+const diagnostic = (name, amount = 1) =>
+  parentPort.postMessage({ type: 'diagnostic', name, amount });
+function reserve(bytes) {
+  if (performance.now() >= budget.until)
+    Object.assign(budget, {
+      until: performance.now() + 1000,
+      events: 0,
+      bytes: 0,
+    });
+  if (budget.events >= eventsPerSecond || budget.bytes + bytes > bytesPerSecond)
+    return false;
+  budget.events++;
+  budget.bytes += bytes;
+  return true;
+}
 parentPort.on('message', async message => {
   if (message.type === 'cancel') {
     controller.abort();
@@ -26,7 +54,7 @@ parentPort.on('message', async message => {
       requests = planSnapshot(
         message.events[0],
         message.context,
-        config.maxBytes
+        Math.min(config.maxBytes, bytesPerSecond)
       );
       remaining = requests.length;
       parentPort.postMessage({ type: 'planned', count: remaining });
@@ -36,8 +64,16 @@ parentPort.on('message', async message => {
       for (const event of message.events) {
         let row;
         try {
-          row = finding(event);
+          const bounded = boundedRecord(event, evidenceBytes);
+          if (bounded.truncated) diagnostic('record_truncated');
+          row = finding(bounded.event);
+          if (!reserve(bounded.bytes.length)) {
+            diagnostic('budget_exceeded');
+            progress(0, 1);
+            continue;
+          }
         } catch {
+          diagnostic('record_invalid_or_oversized');
           progress(0, 1);
           continue;
         }
@@ -65,8 +101,20 @@ parentPort.on('message', async message => {
     }
     for (const request of requests) {
       if (controller.signal.aborted) break;
+      if (family === 'sbom') {
+        const bytes = encode('PublishSbomRequest', request).length;
+        while (!reserve(bytes)) {
+          diagnostic('budget_deferred');
+          await sleep(
+            Math.max(1, budget.until - performance.now()),
+            undefined,
+            { signal: controller.signal }
+          );
+        }
+      }
       await deliver(transport, request, {
         signal: controller.signal,
+        onDiagnostic: diagnostic,
         onAccepted: count => progress(count, 0),
         onLost: count => progress(0, count),
       });

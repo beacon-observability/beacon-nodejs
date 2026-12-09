@@ -476,6 +476,59 @@ try {
     passed.push(
       'SIGTERM exports dedicated Security protobuf findings with SDK Resource and Logs disabled'
     );
+    const cjsApp = await file(
+      'security.cjs',
+      `
+      const express=require('express'); const fs=require('node:fs/promises');
+      const app=express(); app.get('/read',async(req,res)=>{
+        try { await fs.readFile(req.query.path,'utf8'); } catch {}
+        res.end('ok'); server.close();
+      });
+      const server=app.listen(0,'127.0.0.1',()=>console.log('READY '+server.address().port));
+    `
+    );
+    const cjsBefore = findings().length;
+    const cjs = launch(
+      cjsApp,
+      {
+        BEACON_SECURITY_ENABLED: 'true',
+        BEACON_SECURITY_NODE_INCLUDE: directory,
+        BEACON_SECURITY_SBOM_ENABLED: 'false',
+        BEACON_SECURITY_EXPORTER_MODE: 'http',
+        BEACON_SECURITY_EXPORTER_ENDPOINT: endpoint,
+        OTEL_LOGS_EXPORTER: 'none',
+        OTEL_NODE_ENABLED_INSTRUMENTATIONS: 'http,express',
+      },
+      [
+        path.join(
+          directory,
+          'node_modules/@beacon-observability/nodejs/build/src/register.js'
+        ),
+      ],
+      '--require'
+    );
+    const cjsPort = await until(() => /READY (\d+)/.exec(cjs.output)?.[1], cjs);
+    await new Promise((resolve, reject) => {
+      http
+        .get(
+          `http://127.0.0.1:${cjsPort}/read?path=${encodeURIComponent(cjsApp)}`,
+          res => {
+            res.resume();
+            res.on('end', resolve);
+          }
+        )
+        .on('error', reject);
+    });
+    assert.deepEqual(await exited(cjs, 8000), { code: 0, signal: null });
+    assert.ok(
+      findings()
+        .slice(cjsBefore)
+        .some(({ event }) => event.rule === 'path_traversal'),
+      'CJS require preload must export its actual finding on beforeExit'
+    );
+    passed.push(
+      'packed CJS require preload exports Security findings on normal beforeExit'
+    );
   }
   console.log(JSON.stringify({ node: process.version, passed }, null, 2));
 } finally {

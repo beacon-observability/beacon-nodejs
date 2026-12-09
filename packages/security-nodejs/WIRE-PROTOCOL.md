@@ -122,7 +122,10 @@ Finding and SBOM senders own separate workers, queues, clients, HTTP pools/gRPC
 subchannel pools and retry budgets. Scan, hash, protobuf and gzip work is outside
 the request instrumentation path. Findings prefer suspected occurrences when
 the remote queue is full. Admission is bounded by count and serialized bytes;
-the byte cap includes the in-flight worker message. Additional Node tuning is
+the byte cap includes the in-flight worker message. Existing evidence UTF-8
+limits and finding events/bytes-per-second budgets are applied in the sender
+worker, including explicit truncation. SBOM parts obey their own events/bytes
+budget and defer independently; planning caps a part to that byte budget. Additional Node tuning is
 `BEACON_SECURITY_EXPORT_QUEUE_MAX_BYTES` (16 MiB per signal), with the existing
 finding/SBOM count caps (`BEACON_SECURITY_EXPORT_QUEUE_SIZE=1024` and
 `BEACON_SECURITY_EXPORT_SBOM_QUEUE_SIZE=256`).
@@ -152,7 +155,8 @@ Cluster processes retain their own instance IDs and queues. Node 18/20 package
 and inactive-Security checks do not establish full analysis support.
 
 Local `delivery.counters` separates `remote_queued`, `remote_accepted`,
-`remote_lost`, configuration/Resource failures and worker failures per signal.
+`remote_lost`, transport attempts/completions/rejections, configuration/Resource
+failures and worker failures per signal.
 Receiver acceptance is not searchable backend data; backend acknowledgement
 remains `unknown` until verified externally. Local evidence/file failures retain
 their own counters. No remote Security OTEL-API-emission counter is reported.
