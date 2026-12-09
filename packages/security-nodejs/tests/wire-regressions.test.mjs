@@ -221,6 +221,9 @@ test('full caller shutdown is bounded even when scanner or local I/O termination
   await inventory.close(1);
   assert.ok(Date.now() - start < 100);
   const exporter = new Exporter();
+  // Initialization is deliberately unreferenced in production. This test owns
+  // the idle process while waiting to replace the real worker with a stalled one.
+  exporter.worker.ref();
   await exporter.initialization;
   await exporter.worker.terminate();
   exporter.workerFailed = null;
