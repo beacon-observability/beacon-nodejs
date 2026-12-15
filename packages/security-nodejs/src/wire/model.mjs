@@ -217,14 +217,24 @@ function attribute(value) {
     return { kvlist_value: { values: attributes(value) } };
   fail();
 }
+function unsafeUrl(item) {
+  if (Array.isArray(item)) return item.some(unsafeUrl);
+  return typeof item === 'string' && /:\/\/[^\s]*(?:\?|@)/.test(item);
+}
 const attributes = value =>
-  Object.entries(value).map(([key, item]) => ({ key, value: attribute(item) }));
+  Object.entries(value)
+    .filter(
+      ([key, item]) =>
+        !/^process\.(command|command_args|command_line|owner)$/i.test(key) &&
+        !/(api[._-]?key|token|secret|password|authorization|credential)/i.test(
+          key
+        ) &&
+        !unsafeUrl(item)
+    )
+    .map(([key, item]) => ({ key, value: attribute(item) }));
 export async function exportContext(resource, scope = {}) {
   if (!resource) throw new Error('security_resource_unavailable');
   await resource.waitForAsyncAttributes?.();
-  const values = { ...resource.attributes };
-  delete values['process.command_args'];
-  delete values['process.command_line'];
   return {
     producer: {
       language: 'nodejs',
@@ -232,7 +242,7 @@ export async function exportContext(resource, scope = {}) {
       implementation: 'beacon-nodejs',
       implementation_version: VERSION,
     },
-    resource: { attributes: attributes(values) },
+    resource: { attributes: attributes(resource.attributes || {}) },
     scope: {
       name: scope.name ?? 'io.beacon.security',
       version: scope.version ?? VERSION,

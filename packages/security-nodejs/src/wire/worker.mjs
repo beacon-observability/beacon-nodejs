@@ -6,8 +6,9 @@ import { limit } from '../config.mjs';
 import { boundedRecord } from '../exporter/bounded-record.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const { config, signal: family } = workerData;
+const { config, signal: family, stopAt } = workerData;
 const transport = new WireTransport(config, family);
+transport.shutdownDeadline = () => Number(Atomics.load(stopAt, 0));
 const controller = new AbortController();
 let busy = false;
 const eventsPerSecond = limit(
@@ -22,10 +23,10 @@ const evidenceBytes = limit('beacon.security.evidence.max.bytes', 65536);
 const budget = { until: 0, events: 0, bytes: 0 };
 const diagnostic = (name, amount = 1) =>
   parentPort.postMessage({ type: 'diagnostic', name, amount });
-function reserve(bytes) {
-  if (performance.now() >= budget.until)
+function reserve(bytes, now = performance.now()) {
+  if (now >= budget.until)
     Object.assign(budget, {
-      until: performance.now() + 1000,
+      until: now + 1000,
       events: 0,
       bytes: 0,
     });
@@ -61,13 +62,13 @@ parentPort.on('message', async message => {
     } else {
       requests = [];
       let batch = [];
-      for (const event of message.events) {
+      for (const [index, event] of message.events.entries()) {
         let row;
         try {
           const bounded = boundedRecord(event, evidenceBytes);
           if (bounded.truncated) diagnostic('record_truncated');
           row = finding(bounded.event);
-          if (!reserve(bounded.bytes.length)) {
+          if (!reserve(bounded.bytes.length, message.arrivals[index])) {
             diagnostic('budget_exceeded');
             progress(0, 1);
             continue;
@@ -100,7 +101,11 @@ parentPort.on('message', async message => {
         requests.push({ context: message.context, findings: batch });
     }
     for (const request of requests) {
-      if (controller.signal.aborted) break;
+      if (
+        controller.signal.aborted ||
+        performance.now() >= transport.shutdownDeadline()
+      )
+        break;
       if (family === 'sbom') {
         const bytes = encode('PublishSbomRequest', request).length;
         while (!reserve(bytes)) {

@@ -28,6 +28,10 @@ export class RemoteChannel {
       16 * 1024 * 1024
     );
     this.closed = false;
+    this.deadline = Infinity;
+    // A worker may already be encoding a batch when shutdown starts.
+    this.stopAt = new BigInt64Array(new SharedArrayBuffer(8));
+    this.stopAt[0] = BigInt(Number.MAX_SAFE_INTEGER);
     this.accepting = true;
     this.failed = false;
     try {
@@ -43,7 +47,7 @@ export class RemoteChannel {
     try {
       this.worker = new Worker(new URL('./worker.mjs', import.meta.url), {
         execArgv: [],
-        workerData: { config: this.config, signal },
+        workerData: { config: this.config, signal, stopAt: this.stopAt },
       });
       this.worker.on('message', message => this.onMessage(message));
       this.worker.on('error', () => this.fail());
@@ -112,7 +116,7 @@ export class RemoteChannel {
       this.bytes -= this.queue.splice(index, 1)[0].bytes;
       this.count('lost', 1);
     }
-    this.queue.push({ event, bytes });
+    this.queue.push({ event, bytes, arrived: performance.now() });
     this.bytes += bytes;
     this.count('queued', 1);
     if (
@@ -133,6 +137,7 @@ export class RemoteChannel {
   pump() {
     if (
       this.closed ||
+      performance.now() >= this.deadline ||
       this.failed ||
       this.active ||
       !this.worker ||
@@ -155,6 +160,7 @@ export class RemoteChannel {
         type: 'send',
         context: this.context,
         events: rows.map(row => row.event),
+        arrivals: rows.map(row => row.arrived),
       });
     } catch {
       this.fail();
@@ -195,6 +201,9 @@ export class RemoteChannel {
     return (this.closing ||= this.finish(timeout));
   }
   async finish(timeout) {
+    const deadline = performance.now() + Math.max(0, timeout);
+    this.deadline = deadline;
+    Atomics.store(this.stopAt, 0, BigInt(Math.floor(deadline)));
     this.accepting = false;
     this.flushing = true;
     channels.delete(this);
@@ -206,7 +215,6 @@ export class RemoteChannel {
     }
     this.worker.ref();
     this.pump();
-    const deadline = performance.now() + Math.max(0, timeout);
     while (
       (this.active || this.queue.length) &&
       !this.failed &&

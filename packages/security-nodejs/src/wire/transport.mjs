@@ -45,7 +45,8 @@ export class WireTransport {
         url.protocol === 'https:'
           ? grpc.credentials.createSsl(tls.ca, tls.key, tls.cert)
           : grpc.credentials.createInsecure();
-      this.client = new grpc.Client(url.host, credentials, {
+      const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+      this.client = new grpc.Client(`${url.hostname}:${port}`, credentials, {
         'grpc.enable_retries': 0,
         'grpc.use_local_subchannel_pool': 1,
         'grpc.default_compression_algorithm':
@@ -60,8 +61,12 @@ export class WireTransport {
   async send(request, timeout, signal) {
     if (this.closed || signal?.aborted || timeout <= 0)
       throw new TransportError('security_cancelled');
-    const deadline = performance.now() + timeout;
+    const started = performance.now();
     const bytes = encode(this.requestType, request);
+    const deadline = Math.min(
+      started + timeout,
+      this.shutdownDeadline?.() ?? Infinity
+    );
     if (performance.now() >= deadline)
       throw new TransportError('security_deadline', true);
     const controller = new AbortController();
@@ -246,6 +251,7 @@ export async function deliver(
     attempt++
   ) {
     let delay = 0;
+    let split = false;
     const remaining = deadline - performance.now();
     if (remaining <= 0) break;
     try {
@@ -278,28 +284,8 @@ export async function deliver(
             ? 'retryable_failure'
             : 'terminal_failure'
       );
-      if (error.tooLarge && finding && pending.findings.length > 1) {
-        // Recurse with the same remaining operation budget and remaining attempt cap.
-        const half = Math.ceil(pending.findings.length / 2);
-        for (const rows of [
-          pending.findings.slice(0, half),
-          pending.findings.slice(half),
-        ]) {
-          const child = Object.create(transport);
-          child.config = {
-            ...config,
-            elapsed: Math.max(0, deadline - performance.now()),
-            attempts: config.attempts - attempt,
-          };
-          await deliver(
-            child,
-            { ...pending, findings: rows },
-            { signal, onAccepted, onLost, onDiagnostic }
-          );
-        }
-        return;
-      }
-      if (!error.retryable || signal?.aborted) break;
+      split = error.tooLarge && finding && pending.findings.length > 1;
+      if ((!split && !error.retryable) || signal?.aborted) break;
       delay = error.delay || 0;
     }
     if (attempt === config.attempts) break;
@@ -321,6 +307,27 @@ export async function deliver(
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
     });
+    if (split) {
+      // Recurse with the same remaining operation budget and remaining attempt cap.
+      const half = Math.ceil(pending.findings.length / 2);
+      for (const rows of [
+        pending.findings.slice(0, half),
+        pending.findings.slice(half),
+      ]) {
+        const child = Object.create(transport);
+        child.config = {
+          ...config,
+          elapsed: Math.max(0, deadline - performance.now()),
+          attempts: config.attempts - attempt,
+        };
+        await deliver(
+          child,
+          { ...pending, findings: rows },
+          { signal, onAccepted, onLost, onDiagnostic }
+        );
+      }
+      return;
+    }
   }
   onLost(ids(pending).length);
 }

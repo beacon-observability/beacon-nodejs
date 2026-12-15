@@ -32,6 +32,23 @@ for (const vector of manifest.vectors)
       'known fields/types/oneofs/presence'
     );
     assert.deepEqual(decode(type, encode(type, actual)), actual);
+    const response = await json(`${vector.name}/response.json`);
+    const rejected = new SecurityReceiver().accept(actual);
+    assert.deepEqual(
+      response,
+      rejected.length
+        ? {
+            partial_success: {
+              rejected_events: rejected.length,
+              rejected: rejected.map(event_id => ({
+                event_id: event_id ?? '',
+                code: 'invalid_event',
+                retryable: false,
+              })),
+            },
+          }
+        : {}
+    );
     if (vector.valid) validateRequest(type, actual);
     else assert.throws(() => validateRequest(type, actual));
   });
@@ -135,6 +152,10 @@ test('SDK Resource resolution preserves kinds/positions and sanitizes a copy', a
   const source = {
     attributes: {
       'process.command_args': ['secret'],
+      'process.command': 'secret',
+      'process.owner': 'secret',
+      apiKey: 'secret',
+      links: ['https://example.invalid/?token=secret'],
       'process.command_line': 'secret',
       values: [null, '', false, 0, 1.5, ['nested']],
     },
@@ -143,7 +164,13 @@ test('SDK Resource resolution preserves kinds/positions and sanitizes a copy', a
       this.attributes['service.name'] = 'async-service';
     },
   };
-  const context = await exportContext(source);
+  const context = await exportContext(source, {
+    attributes: source.attributes,
+  });
+  assert.equal(source.attributes['process.owner'], 'secret');
+  for (const type of ['ExportFindingsRequest', 'PublishSbomRequest']) {
+    assert.ok(!encode(type, { context }).includes('secret'));
+  }
   assert.ok(source.attributes['process.command_line']);
   const values = Object.fromEntries(
     context.resource.attributes.map(row => [row.key, row.value])

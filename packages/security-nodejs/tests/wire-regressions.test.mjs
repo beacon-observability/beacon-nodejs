@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import grpc from '@grpc/grpc-js';
 import { RemoteChannel, setSecurityResource } from '../src/wire/channel.mjs';
-import { WireTransport } from '../src/wire/transport.mjs';
+import { WireTransport, deliver } from '../src/wire/transport.mjs';
 import { exporterConfig } from '../src/wire/config.mjs';
 import { encode, decode } from '../src/wire/codec.mjs';
 import { exportContext } from '../src/wire/model.mjs';
@@ -73,6 +73,93 @@ async function withChannel(extra, resource, check) {
     await peer.close();
   }
 }
+test('one flush preserves independent arrival windows', async () => {
+  await withChannel(
+    { BEACON_SECURITY_EXPORT_SECURITY_EVENTS_PER_SECOND: '2' },
+    { attributes: {} },
+    async (channel, requests, counters) => {
+      await new Promise(resolve => setImmediate(resolve));
+      channel.emit(event('a'));
+      channel.emit(event('b'));
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      channel.emit(event('c'));
+      channel.emit(event('d'));
+      await channel.close(3000);
+      assert.equal(requests.length, 1);
+      assert.equal(counters.accepted, 4);
+      assert.equal(counters.lost || 0, 0);
+    }
+  );
+});
+test('expired shutdown never dispatches queued work', async () => {
+  await withChannel(
+    {},
+    { attributes: {} },
+    async (channel, requests, counters) => {
+      await new Promise(resolve => setImmediate(resolve));
+      channel.emit(event('late'));
+      const messages = [];
+      const post = channel.worker.postMessage.bind(channel.worker);
+      channel.worker.postMessage = message => {
+        messages.push(message.type);
+        post(message);
+      };
+      await channel.close(0);
+      assert.deepEqual(messages, ['cancel']);
+      assert.equal(counters.lost, 1);
+      assert.equal(requests.length, 0);
+    }
+  );
+});
+test('gRPC targets keep the endpoint scheme default and explicit ports', () => {
+  for (const [endpoint, target] of [
+    ['http://localhost:80', 'localhost:80'],
+    ['https://localhost', 'localhost:443'],
+    ['http://[::1]:8317', '[::1]:8317'],
+  ]) {
+    const transport = new WireTransport(
+      exporterConfig('findings', {
+        BEACON_SECURITY_EXPORTER_MODE: 'grpc',
+        BEACON_SECURITY_EXPORTER_ENDPOINT: endpoint,
+      }),
+      'findings'
+    );
+    try {
+      assert.ok(transport.client.getChannel().getTarget().endsWith(target));
+    } finally {
+      transport.close();
+    }
+  }
+});
+test('a split cannot bypass Retry-After or reset attempts', async () => {
+  for (const [attempts, delay] of [
+    [1, 0],
+    [3, 60000],
+  ]) {
+    let calls = 0,
+      lost = 0;
+    await deliver(
+      {
+        signal: 'findings',
+        config: {
+          attempts,
+          elapsed: 600,
+          timeout: 500,
+          initialBackoff: 1,
+          maxBackoff: 5,
+        },
+        async send() {
+          calls++;
+          throw Object.assign(new Error(), { tooLarge: true, delay });
+        },
+      },
+      { findings: [{ event_id: 'a' }, { event_id: 'b' }] },
+      { onLost: n => (lost += n) }
+    );
+    assert.equal(calls, 1);
+    assert.equal(lost, 2);
+  }
+});
 test('Resource memory encoding cannot reject a protobuf request that fits the cap', async () => {
   const resource = {
     attributes: {
