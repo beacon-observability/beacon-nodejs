@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { VERSION, flag, instrumentationEnabled } from './config.mjs';
 import { install } from './bootstrap.mjs';
-import { getRuntime, startupGap } from './core/runtime.mjs';
+import { startupGap } from './core/runtime.mjs';
 import { installFramework } from './adapters/frameworks.mjs';
 import { installBuiltins, installLibrary } from './adapters/sinks.mjs';
+export { setSecurityResource } from './wire/channel.mjs';
+import { setSecurityResource } from './wire/channel.mjs';
 export { shutdown } from './core/runtime.mjs';
 
 let singleton;
@@ -63,6 +65,7 @@ export class SecurityInstrumentation {
   instrumentationName = 'io.beacon.security';
   instrumentationVersion = VERSION;
   constructor(config = {}) {
+    if (config.resource) setSecurityResource(config.resource, config.scope);
     if (singleton) return singleton;
     singleton = this;
     this.config = {
@@ -104,12 +107,6 @@ export class SecurityInstrumentation {
   setMeterProvider(provider) {
     this.meterProvider = provider;
   }
-  setLoggerProvider(provider) {
-    const runtime = getRuntime();
-    if (runtime)
-      runtime.exporter.explicitLogger = provider.getLogger(
-        this.instrumentationName,
-        VERSION
-      );
-  }
+  // Instrumentation registration compatibility; Security never acquires a logger.
+  setLoggerProvider(_provider) {}
 }

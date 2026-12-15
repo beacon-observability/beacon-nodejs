@@ -4,8 +4,25 @@ import type {
 } from '@opentelemetry/instrumentation';
 import type { TracerProvider, MeterProvider } from '@opentelemetry/api';
 import type { LoggerProvider } from '@opentelemetry/api-logs';
+export interface SecurityResource {
+  readonly attributes: Record<string, unknown>;
+  waitForAsyncAttributes?(): Promise<void>;
+}
+export interface SecurityScope {
+  name?: string;
+  version?: string;
+  attributes?: Record<string, unknown>;
+}
+export interface SecurityInstrumentationConfig extends InstrumentationConfig {
+  resource?: SecurityResource;
+  scope?: SecurityScope;
+}
+export declare function setSecurityResource(
+  resource: SecurityResource,
+  scope?: SecurityScope
+): void;
 export declare class SecurityInstrumentation implements Instrumentation {
-  constructor(config?: InstrumentationConfig);
+  constructor(config?: SecurityInstrumentationConfig);
   readonly instrumentationName: string;
   readonly instrumentationVersion: string;
   enable(): void;

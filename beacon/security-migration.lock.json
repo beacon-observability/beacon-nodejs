@@ -7,6 +7,13 @@
   },
   "contract": {
     "repository": "https://github.com/beacon-observability/beacon-spec",
+    "commit": "32f53856e702a7fa215f8f8a0bbca2c246a93c4f",
+    "schemaVersion": 2,
+    "outputProfile": "beacon-security-proto-v1",
+    "fingerprintVersion": 1
+  },
+  "localBinding": {
+    "repository": "https://github.com/beacon-observability/beacon-spec",
     "commit": "0037f5dbf0a71b85dc4596bf35fb0487117eea80",
     "schemaVersion": 2,
     "outputProfile": "beacon-security-log-body-v1",

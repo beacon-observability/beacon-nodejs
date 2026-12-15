@@ -6,7 +6,8 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { SbomInventory } from '../src/sbom/index.mjs';
-import { logRecord } from '../src/log-record.mjs';
+import { planSnapshot, snapshotHash } from '../src/wire/model.mjs';
+import { encode } from '../src/wire/codec.mjs';
 import { dependencySnapshot, packageDocument } from '../src/sbom/snapshot.mjs';
 
 async function fixture() {
@@ -203,17 +204,23 @@ test('compact snapshots split by encoded bytes and retain only loaded package id
       records,
       {}
     );
-    assert.ok(parts.length > 1);
-    for (const [index, part] of parts.entries()) {
-      assert.ok(Buffer.byteLength(logRecord(part).body) <= 2048);
-      assert.equal(part.part_index, index);
-      assert.equal(part.part_count, parts.length);
+    assert.equal(parts.length, 1);
+    const wire = planSnapshot(parts[0], { resource: {} }, 2048);
+    assert.ok(wire.length > 1);
+    for (const [index, part] of wire.entries()) {
+      assert.ok(encode('PublishSbomRequest', part).length <= 2048);
+      assert.equal(part.snapshot.part_index, index);
+      assert.equal(part.snapshot.part_count, wire.length);
+      assert.equal(
+        part.snapshot.snapshot_hash,
+        snapshotHash(parts[0].dependencies)
+      );
     }
     const dependencies = parts.flatMap(part => part.dependencies);
     assert.equal(dependencies.length, 151);
     assert.deepEqual(
       dependencies.find(row => row.name === 'unknown'),
-      { name: 'unknown', version: '', hash: 'abcd' }
+      { name: 'unknown', version: '', artifact_sha256: 'abcd' }
     );
     assert.deepEqual(dependencySnapshot({}, [], {})[0].dependencies, []);
   } finally {
@@ -316,7 +323,7 @@ test(
 );
 
 test(
-  'an inventory that exceeds its byte limit does not replace the last result',
+  'local CycloneDX output remains independent of remote evidence byte limits',
   { concurrency: false },
   async () => {
     const { root } = await fixture();
@@ -331,18 +338,15 @@ test(
     );
     try {
       inventory.start();
-      const started = Date.now();
-      while (!inventory.lastFailure && Date.now() - started < 2500)
-        await new Promise(resolve => setTimeout(resolve, 10));
-      assert.equal(
-        inventory.lastFailure,
-        'dependency_snapshot_envelope_exceeds_budget'
+      await waitFor(
+        events,
+        event => event.event_name === 'beacon.security.sbom.inventory'
       );
-      assert.deepEqual(events, []);
-      await assert.rejects(
-        fs.access(path.join(output, 'application.cdx.json')),
-        { code: 'ENOENT' }
+      assert.ok(!inventory.lastFailure);
+      const document = JSON.parse(
+        await fs.readFile(path.join(output, 'application.cdx.json'), 'utf8')
       );
+      assert.equal(document.bomFormat, 'CycloneDX');
     } finally {
       await inventory.close();
       delete process.env.BEACON_SECURITY_NODE_INCLUDE;

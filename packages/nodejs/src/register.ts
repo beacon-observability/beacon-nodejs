@@ -18,7 +18,12 @@ const {
 };
 
 import { startProfilingFromEnv } from './profiling';
-import { shutdownSecurity } from './lifecycle';
+import {
+  shutdownSecurity,
+  publishSecurityResource,
+  setSecurityShutdown,
+} from './lifecycle';
+import { defaultResource, detectResources } from '@opentelemetry/resources';
 
 const logLevel = getStringFromEnv('OTEL_LOG_LEVEL');
 if (logLevel !== undefined)
@@ -29,9 +34,34 @@ const instrumentations = getNodeAutoInstrumentations();
 const resourceDetectors = getResourceDetectorsFromEnv();
 if (logLevel !== undefined) diag.disable();
 // Beacon owns this SDK so shutdown of its additional producers can be ordered
-// before the shared Logs provider closes. The upstream register has independent
+// before the shared SDK closes. The upstream register has independent
 // signal/beforeExit handlers and cannot provide that ordering.
-const sdk = new NodeSDK({ instrumentations, resourceDetectors });
+// Detect once and supply the same public Resource to all SDK producers.
+const resource = defaultResource().merge(
+  detectResources({ detectors: resourceDetectors })
+);
+const sdk = new NodeSDK({
+  instrumentations,
+  resource,
+  autoDetectResources: false,
+});
+publishSecurityResource(resource);
+// CJS preload can synchronously load this ESM plugin on its supported runtimes.
+const [major, minor, patch] = process.versions.node.split('.').map(Number);
+const securityRuntime =
+  (major === 22 && (minor > 22 || (minor === 22 && patch >= 3))) ||
+  (major === 24 && (minor > 11 || (minor === 11 && patch >= 1)));
+if (
+  securityRuntime &&
+  ['true', '1', 'yes', 'on'].includes(
+    (process.env.BEACON_SECURITY_ENABLED || '').toLowerCase()
+  )
+) {
+  const security = require('@beacon-observability/security-nodejs');
+  new security.SecurityInstrumentation({ resource });
+  security.setSecurityResource(resource);
+  setSecurityShutdown(() => security.shutdown());
+}
 try {
   sdk.start();
   diag.info('OpenTelemetry automatic instrumentation started successfully');

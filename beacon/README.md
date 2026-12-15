@@ -73,8 +73,8 @@ The Beacon Security workspace:
 - models bounded flows from selected HTTP inputs to SQL, command, outbound
   HTTP, and file sinks;
 - publishes request findings and periodic runtime dependency inventories through
-  OpenTelemetry Logs; current source uses compact v2 JSON Body with native event
-  time, `event_id` log attributes and detection-time `span_id`;
+  the dedicated HTTP/protobuf or gRPC Security service; remote mode defaults to
+  `none`, independently of retained local schema-2 diagnostics;
 - remains disabled by default and does not enable local files implicitly; and
 - requires Node.js 22.22.3+ or 24.11.1+ when enabled.
 
@@ -110,18 +110,10 @@ Full upstream validation requires the matrices and services documented by the
 upstream project. Passing the profiler package tests alone does not validate the
 complete repository or an ingestion backend.
 
-## Current Security log binding
+## Current Security wire protocol
 
-Current source pins Security specification
-`e6cc821991b8e7ae5ac73937fe36dee3a197f868` and output profile
-`beacon-security-log-body-v1`. Each OTel LogRecord Body is compact single-line v2
-JSON. Only `observed_at` and `occurrence_id` move out of Body: event time uses the
-native timestamp, and occurrence identity uses log attribute `event_id`.
-`source` stays in Body and attributes. All remaining fields retain their original
-paths; there is no SIEM envelope or `message` wrapper. Inventory IDs are computed
-from the original logical event before compaction. Retransmissions retain time
-and identity. Body byte budgets and multipart planning use the final UTF-8 JSON.
-This source change does not establish acceptance for previously published releases.
-
-Body-only diagnostic files omit event time and occurrence ID; retain native log
-metadata separately when those values are required.
+Security adopts beacon-spec `32f53856e702a7fa215f8f8a0bbca2c246a93c4f`
+and `beacon-security-proto-v1`. See the [wire protocol guide](../packages/security-nodejs/WIRE-PROTOCOL.md)
+for configuration, Resource bootstrap, independent senders, lifecycle semantics
+and reproducible validation. Ordinary OTel Logs are separate. Local schema 2,
+fingerprint v1 and CycloneDX output remain independent of remote transport.

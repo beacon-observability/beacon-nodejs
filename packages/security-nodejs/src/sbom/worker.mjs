@@ -1407,7 +1407,9 @@ function snapshotPayload(records, mapping) {
             ? `${component.group}:${component.name}`
             : component.name,
           ...(component.version ? { version: component.version } : {}),
-          ...(component.artifactHash ? { hash: component.artifactHash } : {}),
+          ...(component.artifactHash
+            ? { artifact_sha256: component.artifactHash }
+            : {}),
         },
       ])
     ),
@@ -1485,44 +1487,56 @@ function publish() {
       entries !== state.lastAcceptedEntries ||
       uptimeAtStart - state.lastPublishedAtUptime >=
         settings.resendSeconds * 1000;
-    const snapshotEvents = due
-      ? encodeDependencySnapshot(
-          {
-            event_name: 'beacon.security.sbom.inventory',
-            instance_id: bounded(identity.instance_id, 1024),
-            observed_at: new Date(observedAtMillis).toISOString(),
-            started_at: startedAt,
-            uptime_ms: uptimeAtStart,
-          },
-          rows,
-          identity
-        )
-      : [];
+    let snapshotEvents = [];
+    try {
+      snapshotEvents = due
+        ? encodeDependencySnapshot(
+            {
+              event_name: 'beacon.security.sbom.inventory',
+              instance_id: bounded(identity.instance_id, 1024),
+              observed_at: new Date(observedAtMillis).toISOString(),
+              started_at: startedAt,
+              uptime_ms: uptimeAtStart,
+            },
+            rows,
+            identity
+          )
+        : [];
+    } catch {
+      state.retryPublication = true;
+    }
     if (localOutputEnabled) {
-      const release = releaseId(records);
-      const stable = {
-        application: applicationRecord(),
-        records: componentRecords,
-        dependencies: dependencyRecords(dependencies),
-        reasons: [...reasons].sort(),
-        release_id: release.id,
-      };
-      const document = toDocument(
-        records,
-        dependencies,
-        reasons,
-        release,
-        sha256(stableJson(stable)),
-        stable.application,
-        componentRecords
-      );
-      const temporary = writeJsonAtomic(
-        output,
-        data.localOutputMode === 'package'
-          ? packageDocument(document)
-          : document
-      );
-      fs.renameSync(temporary, output);
+      try {
+        const release = releaseId(records);
+        const stable = {
+          application: applicationRecord(),
+          records: componentRecords,
+          dependencies: dependencyRecords(dependencies),
+          reasons: [...reasons].sort(),
+          release_id: release.id,
+        };
+        const document = toDocument(
+          records,
+          dependencies,
+          reasons,
+          release,
+          sha256(stableJson(stable)),
+          stable.application,
+          componentRecords
+        );
+        const temporary = writeJsonAtomic(
+          output,
+          data.localOutputMode === 'package'
+            ? packageDocument(document)
+            : document
+        );
+        fs.renameSync(temporary, output);
+      } catch {
+        parentPort.postMessage({
+          type: 'failure',
+          error: 'local_sbom_write_failed',
+        });
+      }
     }
     state.lastSuccessAt = nowIso();
     state.lastObservedAtMillis = observedAtMillis;
@@ -1530,9 +1544,9 @@ function publish() {
       type: 'published',
       snapshot: snapshotPayload(records, mapping),
       events: snapshotEvents,
-      ...(due ? { publication: observedAtMillis } : {}),
+      ...(snapshotEvents.length ? { publication: observedAtMillis } : {}),
     });
-    if (due)
+    if (snapshotEvents.length)
       state.pendingPublication = {
         id: observedAtMillis,
         entries,
