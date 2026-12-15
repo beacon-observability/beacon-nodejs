@@ -49,7 +49,11 @@ parentPort.on('message', async message => {
     remaining -= accepted + lost;
     parentPort.postMessage({ type: 'progress', accepted, lost });
   };
+  const expired = () =>
+    controller.signal.aborted ||
+    performance.now() >= transport.shutdownDeadline();
   try {
+    if (expired()) return;
     let requests;
     if (family === 'sbom') {
       requests = planSnapshot(
@@ -63,6 +67,7 @@ parentPort.on('message', async message => {
       requests = [];
       let batch = [];
       for (const [index, event] of message.events.entries()) {
+        if (expired()) return;
         let row;
         try {
           const bounded = boundedRecord(event, evidenceBytes);
@@ -101,14 +106,11 @@ parentPort.on('message', async message => {
         requests.push({ context: message.context, findings: batch });
     }
     for (const request of requests) {
-      if (
-        controller.signal.aborted ||
-        performance.now() >= transport.shutdownDeadline()
-      )
-        break;
+      if (expired()) break;
       if (family === 'sbom') {
         const bytes = encode('PublishSbomRequest', request).length;
         while (!reserve(bytes)) {
+          if (expired()) return;
           diagnostic('budget_deferred');
           await sleep(
             Math.max(1, budget.until - performance.now()),

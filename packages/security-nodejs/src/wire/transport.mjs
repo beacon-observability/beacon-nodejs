@@ -58,10 +58,18 @@ export class WireTransport {
       });
     }
   }
+  remaining(deadline) {
+    return (
+      Math.min(deadline, this.shutdownDeadline?.() ?? Infinity) -
+      performance.now()
+    );
+  }
   async send(request, timeout, signal) {
     if (this.closed || signal?.aborted || timeout <= 0)
       throw new TransportError('security_cancelled');
     const started = performance.now();
+    if (this.remaining(started + timeout) <= 0)
+      throw new TransportError('security_deadline', true);
     const bytes = encode(this.requestType, request);
     const deadline = Math.min(
       started + timeout,
@@ -77,11 +85,7 @@ export class WireTransport {
     try {
       return this.config.mode === 'http'
         ? await this.http(bytes, controller.signal, deadline)
-        : await this.grpc(
-            bytes,
-            Math.max(1, deadline - performance.now()),
-            controller.signal
-          );
+        : await this.grpc(bytes, deadline, controller.signal);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
@@ -92,10 +96,6 @@ export class WireTransport {
     const config = this.config;
     return new Promise((resolve, reject) => {
       const body = config.compression === 'gzip' ? gzipSync(bytes) : bytes;
-      if (signal.aborted || performance.now() >= deadline) {
-        reject(new TransportError('security_deadline', true));
-        return;
-      }
       const headers = {
         ...config.headers,
         'content-type': 'application/x-protobuf',
@@ -107,6 +107,10 @@ export class WireTransport {
           : {}),
       };
       const module = config.endpoint.startsWith('https:') ? https : http;
+      if (signal.aborted || this.remaining(deadline) <= 0) {
+        reject(new TransportError('security_deadline', true));
+        return;
+      }
       const req = module.request(
         config.endpoint,
         { method: 'POST', headers, agent: this.agent, signal },
@@ -170,13 +174,18 @@ export class WireTransport {
       req.end(body);
     });
   }
-  grpc(bytes, timeout, signal) {
+  grpc(bytes, deadline, signal) {
     return new Promise((resolve, reject) => {
       const metadata = new grpc.Metadata();
       for (const [key, value] of Object.entries(this.config.headers))
         metadata.set(key, value);
       const method =
         this.signal === 'findings' ? 'ExportFindings' : 'PublishSbom';
+      const timeout = this.remaining(deadline);
+      if (signal.aborted || timeout <= 0) {
+        reject(new TransportError('security_deadline', true));
+        return;
+      }
       const call = this.client.makeUnaryRequest(
         `/beacon.security.v1.SecurityExportService/${method}`,
         value => value,
@@ -239,6 +248,8 @@ export async function deliver(
 ) {
   const config = transport.config;
   const deadline = performance.now() + config.elapsed;
+  const cutoff = () =>
+    Math.min(deadline, transport.shutdownDeadline?.() ?? Infinity);
   const finding = transport.signal === 'findings';
   let pending = initial;
   const ids = request =>
@@ -252,7 +263,7 @@ export async function deliver(
   ) {
     let delay = 0;
     let split = false;
-    const remaining = deadline - performance.now();
+    const remaining = cutoff() - performance.now();
     if (remaining <= 0) break;
     try {
       onDiagnostic('attempted');
@@ -294,7 +305,7 @@ export async function deliver(
       Math.min(config.maxBackoff, config.initialBackoff * 2 ** (attempt - 1)) *
         (0.5 + Math.random() * 0.5)
     );
-    if (performance.now() + delay >= deadline) break;
+    if (performance.now() + delay >= cutoff()) break;
     await new Promise(resolve => {
       const abort = () => {
         clearTimeout(timer);

@@ -253,6 +253,45 @@ test('remote byte and priority admission stays bounded before Resource readiness
     Object.assign(process.env, original);
   }
 });
+for (const mode of ['http', 'grpc']) {
+  test(`${mode} cancels when the shared cutoff changes during request preparation`, async () => {
+    const peer = await receiver();
+    let cutoff = Infinity;
+    const config = exporterConfig('findings', {
+      BEACON_SECURITY_EXPORTER_MODE: mode,
+      BEACON_SECURITY_EXPORTER_ENDPOINT: peer.endpoint,
+      BEACON_SECURITY_EXPORTER_COMPRESSION: 'gzip',
+    });
+    // Advance the shared cutoff after serialization and before network dispatch.
+    const headers = {
+      get 'x-test'() {
+        cutoff = 0;
+        return 'value';
+      },
+    };
+    const transport = new WireTransport({ ...config, headers }, 'findings');
+    transport.shutdownDeadline = () => cutoff;
+    let calls = 0;
+    if (mode === 'grpc') {
+      transport.client.makeUnaryRequest = () => {
+        calls++;
+        throw new Error('late dispatch');
+      };
+    }
+    try {
+      await assert.rejects(
+        transport.send({ context: { resource: {} }, findings: [] }, 1000),
+        /security_deadline/
+      );
+      assert.equal(cutoff, 0);
+      assert.equal(peer.requests.length, 0);
+      assert.equal(calls, 0);
+    } finally {
+      transport.close();
+      await peer.close();
+    }
+  });
+}
 test('quota language never causes size splitting; only explicit message limits do', async () => {
   for (const [details, size] of [
     ['message quota exceeded', false],
