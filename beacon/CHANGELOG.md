@@ -5,8 +5,10 @@ This file records Beacon product changes. The root
 the exact adopted OpenTelemetry commit is recorded in
 [`upstream.lock.json`](upstream.lock.json).
 
-## Unreleased
+## 4.1.2 - 2026-12-15
 
+- Use OpenTelemetry resource keys for multipart profile identity and omit missing values.
+- Publish runtime inventories on change and resend unchanged snapshots every 1800 seconds by default. Add a package-only local CycloneDX mode.
 - Migrate Security findings and runtime SBOM from OTLP Logs to the dedicated
   `beacon-security-proto-v1` HTTP/gRPC protocol, disabled remotely by default;
   retain independent local diagnostics and CycloneDX output.
