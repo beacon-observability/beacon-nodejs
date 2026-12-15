@@ -1,7 +1,7 @@
 # Release Process
 
 Beacon Node.js publishes fixed GitHub source releases and the Beacon-owned
-`@beacon-observability/nodejs` and
+`@beacon-observability/nodejs`,
 `@beacon-observability/profiler-nodejs`, and
 `@beacon-observability/security-nodejs` packages. Inherited OpenTelemetry
 packages retain their upstream identities and must not be published by Beacon.
@@ -10,9 +10,10 @@ packages retain their upstream identities and must not be published by Beacon.
 
 - Keep the GitHub Release title to `vX.Y.Z`; do not repeat the project/version
   as an H1 in the body.
-- Use `Changes`, `Upgrade`, `Distribution`, and `Validation` H2 sections,
-  omitting sections that do not apply. Prefer short bullets and a small table
-  for breaking field migrations.
+- Lead with `Breaking Changes`, then use applicable `Added`, `Changed`,
+  `Deprecated`, `Removed`, `Fixed`, and `Security` sections. Reserve `Security`
+  for vulnerability fixes. Finish with `Upgrade` when needed and a full
+  changelog comparison link.
 - Keep each paragraph and list item on one physical line. Do not manually
   hard-wrap prose for an 80-column editor: GitHub Release rendering can turn
   those breaks into fragmented lines.
@@ -85,7 +86,7 @@ published version.
 
 After publication, install the exact public versions from npm in a clean
 application, repeat the zero-code injection smoke test, verify the exported
-APIs, and confirm that the GitHub tag resolves to both published package source
+APIs, and confirm that the GitHub tag resolves to all three published package source
 commits.
 
 ## Container distribution

@@ -7,13 +7,13 @@ cross-language documentation entry point is
 
 ## Status
 
-The Beacon product version in this source tree is `4.1.1`. Its adopted
+The Beacon product version in this source tree is `4.1.2`. Its adopted
 OpenTelemetry JavaScript Contrib commit is
 `1c132aa96a5f4a45f639af540d08de7003600941`; the exact baseline is recorded in
 [upstream.lock.json](upstream.lock.json). It provides the three Beacon-owned
 Node.js, profiling and Security packages. See the
-[4.1.1 release notes](releases/4.1.1.md) for the source/dependency boundary and
-the GitHub Release for publication receipts. Previous release acceptance is
+[4.1.2 release notes](releases/4.1.2.md) for migration guidance and
+the validation limits. Previous release acceptance is
 retained in [the 2.0.0 validation record](validation/2.0.0.md).
 
 The dedicated Beacon checks target Node.js 18.19, 20, 22, and 24. The complete

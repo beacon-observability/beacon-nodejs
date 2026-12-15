@@ -1,6 +1,6 @@
 {
   "name": "@beacon-observability/security-nodejs",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "description": "Opt-in Beacon Security runtime observation and runtime SBOM for Node.js",
   "type": "module",
   "main": "src/index.mjs",
