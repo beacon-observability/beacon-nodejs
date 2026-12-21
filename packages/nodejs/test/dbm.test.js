@@ -29,6 +29,49 @@ describe('Beacon DBM', () => {
     );
   });
   after(() => context.disable());
+  it('trims ASCII whitespace and retains the complete W3C trace flags byte', () => {
+    const traceId = 'a'.repeat(32);
+    const spanId = 'b'.repeat(16);
+    for (const flags of ['00', '01', '02', '03', '0a', 'ff']) {
+      const parent = ['00', traceId, spanId, flags].join('-');
+      const block =
+        "/*db.system.name='postgresql',traceparent='" + parent + "'*/";
+      const fields = { 'db.system.name': 'postgresql' };
+      assert.equal(comment(fields, ' \n' + parent + '\t\r'), block);
+      const op = operation({ propagation_mode: 'full' }, fields, {
+        spanContext: () => ({
+          traceId,
+          spanId,
+          traceFlags: parseInt(flags, 16),
+        }),
+      });
+      assert.equal(op.sql('SELECT 1'), block + ' SELECT 1');
+    }
+    for (const flags of ['0', '03f', 'xx', '0A']) {
+      assert.equal(comment({}, ['00', traceId, spanId, flags].join('-')), '');
+    }
+  });
+  it('recognizes only unquoted outer PostgreSQL hint blocks', () => {
+    const op = operation(
+      { propagation_mode: 'service' },
+      { 'db.system.name': 'postgresql' }
+    );
+    const block = "/*db.system.name='postgresql'*/";
+    for (const text of [
+      "SELECT '/*+' -- tail",
+      "SELECT E'it\\'s /*+'",
+      'SELECT "/*+"',
+      'SELECT $$/*+$$',
+      'SELECT $é$/*+$é$',
+      'SELECT 1 -- /*+ ignored */',
+      'SELECT 1 /* ignored /*+ nested */ */',
+    ]) {
+      assert.equal(op.sql(text), block + ' ' + text);
+    }
+    const hint = "SELECT '/*+' /*+ actual */";
+    assert.equal(op.sql(hint + ';'), hint + ' ' + block + ';');
+    assert.equal(op.sql(hint + ' -- tail'), hint + ' -- tail');
+  });
   it('never reuses an ambient no-op parent and restores the callback context', () => {
     const sc = {
       traceId: '1'.repeat(32),

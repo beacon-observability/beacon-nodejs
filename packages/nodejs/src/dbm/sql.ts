@@ -113,6 +113,7 @@ function encode(s: string) {
   );
 }
 export function comment(a: Fields, traceparent?: string) {
+  const parent = trim(traceparent);
   const values: Fields = {
     ...a,
     'db.namespace': trim(a['db.namespace']) || a['db.name'],
@@ -120,11 +121,10 @@ export function comment(a: Fields, traceparent?: string) {
     'deployment.environment.name':
       trim(a['deployment.environment.name']) || a['deployment.environment'],
     traceparent:
-      traceparent &&
-      /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-0[01]$/.test(
-        traceparent
+      /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/.test(
+        parent
       )
-        ? traceparent
+        ? parent
         : undefined,
   };
   const parts = keys
@@ -148,12 +148,15 @@ function insertionPoint(
   const pg = db === 'postgresql',
     ms = db === 'microsoft.sql_server';
   let i = 0;
-  const ambiguous = append ? -1 : sql.length;
+  const ambiguous = () => (append ? ('skip' as const) : ('prepend' as const));
   while (i < sql.length) {
     const start = i,
       c = sql[i++],
       next = sql[i];
     if (c === '/' && next === '*') {
+      // Only an outer block can be a hint. Quoted and commented text
+      // containing the same characters is consumed by the scanner below.
+      if (pg && sql[i + 1] === '+') append = true;
       i++;
       let depth = 1;
       while (i < sql.length && depth) {
@@ -166,12 +169,12 @@ function insertionPoint(
           depth++;
         }
       }
-      if (depth) return ambiguous;
+      if (depth) return ambiguous();
       if (
         (start === 0 || i === end) &&
         keys.some(key => sql.slice(start, i).includes(key + "='"))
       )
-        return -1;
+        return 'skip';
     } else if (
       (mysql && c === '#') ||
       (c === '-' &&
@@ -180,7 +183,7 @@ function insertionPoint(
     ) {
       while (i < sql.length && sql[i] !== '\n' && (mysql || sql[i] !== '\r'))
         i++;
-      if (i === sql.length) return ambiguous;
+      if (i === sql.length) return ambiguous();
       // A semicolon inside a terminated line comment is not a delimiter.
       if (start < at && at < i) at = sql.length;
     } else if (
@@ -194,7 +197,7 @@ function insertionPoint(
         )?.[0];
       if (tag) {
         const close = sql.indexOf(tag, start + tag.length);
-        if (close < 0) return ambiguous;
+        if (close < 0) return ambiguous();
         i = close + tag.length;
       }
     } else if (
@@ -212,7 +215,7 @@ function insertionPoint(
         ]).get(next) ?? next) + "'",
         i + 1
       );
-      if (close < 0) return ambiguous;
+      if (close < 0) return ambiguous();
       i = close + 2;
     } else if (
       c === "'" ||
@@ -227,9 +230,9 @@ function insertionPoint(
         /[eE]/.test(sql[start - 1] || '') &&
         (start < 2 || !identifier.test(sql[start - 2]));
       for (;;) {
-        if (i >= sql.length) return ambiguous;
+        if (i >= sql.length) return ambiguous();
         const ch = sql[i++];
-        if (ch === '\\' && mysql && c !== '\x60' && append) return -1;
+        if (ch === '\\' && mysql && c !== '\x60' && append) return 'skip';
         if (ch === '\\' && (escape || (mysql && c !== '\x60'))) i++;
         else if (ch === quote) {
           if (sql[i] !== quote) break;
@@ -238,7 +241,7 @@ function insertionPoint(
       }
     }
   }
-  return at;
+  return append ? at : 'prepend';
 }
 
 interface Submission {
@@ -269,17 +272,16 @@ export function annotate(sql: string, config: Config, op: Submission): string {
     config.always_append_sql_comment ||
     /^call[\t-\r (]/i.test(body) ||
     ((mysql || ms) && body[0] === '{') ||
-    (pg && body.includes('/*+')) ||
     (ms && prepared);
   let end = body.length;
   while (end && space.test(body[end - 1])) end--;
-  let at = body[end - 1] === ';' ? end - 1 : body.length;
-  if (at !== body.length) {
+  const delimiter = body[end - 1] === ';' ? end - 1 : body.length;
+  if (delimiter !== body.length) {
     end--;
     while (end && space.test(body[end - 1])) end--;
   }
-  at = insertionPoint(body, db, mysql, append, end, at);
-  if (at < 0) return sql;
+  const at = insertionPoint(body, db, mysql, append, end, delimiter);
+  if (at === 'skip') return sql;
   const full =
     config.propagation_mode === 'full' &&
     !prepared &&
@@ -288,7 +290,7 @@ export function annotate(sql: string, config: Config, op: Submission): string {
     op.span_kind === 'CLIENT';
   const block = comment(op.attributes, full ? op.traceparent : undefined);
   if (!block) return sql;
-  if (!append) return leading + block + ' ' + body;
+  if (at === 'prepend') return leading + block + ' ' + body;
   return (
     leading +
     body.slice(0, at) +

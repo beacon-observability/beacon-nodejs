@@ -27,6 +27,9 @@ export function operation(config: Config, attributes: Attributes, span?: Span) {
     if (
       sc &&
       isSpanContextValid(sc) &&
+      Number.isInteger(sc.traceFlags) &&
+      sc.traceFlags >= 0 &&
+      sc.traceFlags <= 0xff &&
       (sc.traceId !== ambient?.traceId || sc.spanId !== ambient.spanId)
     )
       parent =
@@ -34,7 +37,8 @@ export function operation(config: Config, attributes: Attributes, span?: Span) {
         sc.traceId +
         '-' +
         sc.spanId +
-        (sc.traceFlags & 1 ? '-01' : '-00');
+        '-' +
+        sc.traceFlags.toString(16).padStart(2, '0');
   } catch {
     /* No usable span context. */
   }

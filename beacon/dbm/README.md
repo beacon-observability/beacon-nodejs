@@ -55,7 +55,8 @@ Beacon replaces the upstream query wrapper for the verified overloads. A
 single CLIENT span under `@beacon-observability/nodejs/dbm` records the
 original template. Pool and connection instrumentation remain upstream.
 The zero-code path leaves upstream SQLCommenter off and skips SQL with an
-existing recognized boundary comment. Sampling flags are `01` or `00`.
+existing recognized boundary comment. The full trace flags byte is preserved.
+Its least significant bit indicates sampling.
 An unsampled span may be absent from the backend. A missing database context
 allows only service attribution. Prepared SQL cannot identify a single execution.
 

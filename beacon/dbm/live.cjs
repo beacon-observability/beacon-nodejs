@@ -30,12 +30,12 @@ function check(sql, system, prepared = false) {
   assert.equal(block.includes("traceparent='"), dynamic, sql);
   if (dynamic) {
     const parent = block.match(
-      /traceparent='00-([0-9a-f]{32})-([0-9a-f]{16})-(0[01])'/
+      /traceparent='00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})'/
     );
     assert(parent, sql);
     assert.equal(
-      parent[3],
-      process.env.OTEL_TRACES_SAMPLER === 'always_off' ? '00' : '01'
+      parseInt(parent[3], 16) & 1,
+      process.env.OTEL_TRACES_SAMPLER === 'always_off' ? 0 : 1
     );
     wire.push(parent.slice(1, 3).join('-'));
   }
@@ -50,6 +50,7 @@ async function postgres() {
   const client = await pool.connect();
   const system = 'postgresql';
   const query = 'SELECT current_query() AS sql';
+  check((await client.query(query + ", '/*+' AS literal")).rows[0].sql, system);
   const existing = "/*traceparent='from-upstream'*/ " + query;
   assert.equal((await client.query(existing)).rows[0].sql, existing);
   const a = new Promise((resolve, reject) => {
