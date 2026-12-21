@@ -41,6 +41,7 @@ inherited upstream packages retain their own publication lifecycle.
 - [Upstream synchronization](UPSTREAM.md)
 - [Beacon changelog](CHANGELOG.md)
 - [CI and repository checks](CI.md)
+- [Database monitoring configuration and verified SQL drivers](dbm/README.md)
 - [Verified Beacon-specific contributors](CONTRIBUTORS.md)
 - [Product version](version.properties)
 - [Release prerequisites](RELEASING.md)
