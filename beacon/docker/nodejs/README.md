@@ -62,7 +62,10 @@ been accepted. Ordinary package builds do not publish a container image.
 3. Native amd64 and arm64 candidates consume the same checksummed snapshot with
    dependency scripts disabled. They verify CommonJS/ESM preload, correlated OTLP
    traces, disabled optional features, native multipart profiles and opt-in
-   Security SBOM delivery with non-root, read-only containers.
+   Security SBOM delivery with non-root, read-only containers. For images from 4.1.2 onward,
+   the smoke test decodes a gzip-compressed Security Wire v1 snapshot on a
+   separate HTTP receiver and checks its service identity and inventory hash.
+   Earlier versions use the original OTLP Logs check.
 4. Review the snapshot and results, then approve the `beacon-release` environment.
    The publish job promotes those tested archives without rebuilding, rejects an
    existing version tag and publishes the single multi-platform tag.
