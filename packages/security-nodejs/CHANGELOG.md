@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.3 - 2026-12-28
+
+- Update the Security runtime version to `4.1.3`. The wire protocol is unchanged.
+
 ## 2.0.0 - 2026-10-30
 
 - Adopt Beacon Security event schema v2 while retaining fingerprint v1.

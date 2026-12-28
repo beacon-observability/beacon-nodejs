@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+## 4.1.3 - 2026-12-28
+
+- Add optional DBM comments for verified `pg` and `mysql2` queries. Propagation defaults to `disabled`. Prepared statements receive only static attribution.
+
 ## 2.0.0 - 2026-10-30
 
 - Update the matching optional Security component to schema v2. Its OpenTelemetry
