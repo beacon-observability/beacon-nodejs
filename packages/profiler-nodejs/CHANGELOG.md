@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+## 4.1.3 - 2026-12-28
+
+- Update the `profiler_version` resource tag to `4.1.3`.
+
 ## 2.0.0 - 2026-10-30
 
 - Release the matching profiling component and update the emitted
