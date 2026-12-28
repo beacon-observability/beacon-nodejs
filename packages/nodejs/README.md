@@ -36,6 +36,16 @@ to limit the enabled instrumentation set.
 The application must not initialize another OpenTelemetry SDK when the register
 entry point is preloaded.
 
+## Optional database monitoring
+
+SQL comments are disabled by default. Set `BEACON_DBM_PROPAGATION_MODE=service`
+for service attribution or `full` to include the direct database CLIENT span's
+trace context. Set `BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true` to request
+trailing comments. Restart after changing either setting. Database logs can
+expose these fields. Prepared statements receive static metadata only.
+See the [verified pg and mysql2 versions and configuration](../../beacon/dbm/README.md)
+before enabling this feature.
+
 ## Optional Security
 
 Beacon Security was introduced in `1.2.0` and remains disabled by default. On

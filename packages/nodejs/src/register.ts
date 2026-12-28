@@ -24,6 +24,8 @@ import {
   setSecurityShutdown,
 } from './lifecycle';
 import { defaultResource, detectResources } from '@opentelemetry/resources';
+import { configuration } from './dbm/sql';
+import { DbmInstrumentation } from './dbm/drivers';
 
 const logLevel = getStringFromEnv('OTEL_LOG_LEVEL');
 if (logLevel !== undefined)
@@ -40,6 +42,29 @@ if (logLevel !== undefined) diag.disable();
 const resource = defaultResource().merge(
   detectResources({ detectors: resourceDetectors })
 );
+const dbm = configuration(process.env);
+if (dbm.propagation_mode !== 'disabled' && instrumentations) {
+  const drivers = new Set(
+    instrumentations
+      .flat()
+      .map(i =>
+        i.instrumentationName.replace('@opentelemetry/instrumentation-', '')
+      )
+  );
+  const identity = resource.attributes;
+  instrumentations.push(
+    new DbmInstrumentation(
+      dbm,
+      {
+        'service.name': identity['service.name'],
+        'service.version': identity['service.version'],
+        'deployment.environment.name': identity['deployment.environment.name'],
+        'deployment.environment': identity['deployment.environment'],
+      },
+      drivers
+    )
+  );
+}
 const sdk = new NodeSDK({
   instrumentations,
   resource,

@@ -1,0 +1,105 @@
+{
+  "spec": "spec/trace-dbm-context-propagation.md",
+  "sql": "SELECT 1",
+  "scenarios": [
+    {
+      "name": "Overlapping requests on a pool complete in reverse order",
+      "system": "postgresql",
+      "mode": "full",
+      "operations": [
+        {
+          "id": "a", "api": "callback", "boundary": "direct",
+          "client": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+          "expected_sql": "/*db.system.name='postgresql',traceparent='00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01'*/ SELECT 1"
+        },
+        {
+          "id": "b", "api": "promise", "boundary": "direct",
+          "client": "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-00",
+          "expected_sql": "/*db.system.name='postgresql',traceparent='00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-00'*/ SELECT 1"
+        }
+      ],
+      "signals": [["b", "reject"], ["a", "success"]],
+      "expected_ends": [["b", "reject"], ["a", "success"]]
+    },
+    {
+      "name": "Cancellation with a late callback and an unsafe sibling",
+      "system": "mysql",
+      "mode": "full",
+      "operations": [
+        {
+          "id": "a", "api": "callback", "boundary": "direct",
+          "client": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+          "expected_sql": "/*db.system.name='mysql',traceparent='00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01'*/ SELECT 1"
+        },
+        {
+          "id": "b", "api": "promise", "boundary": "unsafe",
+          "client": "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+          "expected_sql": "SELECT 1"
+        }
+      ],
+      "signals": [["a", "cancel"], ["a", "error"], ["b", "success"]],
+      "expected_ends": [["a", "cancel"], ["b", "success"]]
+    },
+    {
+      "name": "Implicit preparation and cached handle reuse across traces",
+      "system": "mysql",
+      "mode": "full",
+      "operations": [
+        {
+          "id": "a", "api": "promise", "boundary": "prepare",
+          "client": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+          "expected_sql": "/*db.system.name='mysql'*/ SELECT 1"
+        },
+        {
+          "id": "b", "api": "promise", "boundary": "reuse",
+          "client": "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-2222222222222222-01",
+          "expected_sql": null
+        }
+      ],
+      "signals": [["a", "success"], ["b", "success"]],
+      "expected_ends": [["a", "success"], ["b", "success"]]
+    },
+    {
+      "name": "Missing database span despite an ambient parent",
+      "system": "postgresql",
+      "mode": "full",
+      "operations": [
+        {
+          "id": "a", "api": "promise", "boundary": "direct",
+          "client": null,
+          "expected_sql": "/*db.system.name='postgresql'*/ SELECT 1"
+        }
+      ],
+      "signals": [["a", "success"]],
+      "expected_ends": []
+    },
+    {
+      "name": "Unsafe service submission throws synchronously",
+      "system": "mysql",
+      "mode": "service",
+      "operations": [
+        {
+          "id": "a", "api": "callback", "boundary": "unsafe",
+          "client": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+          "expected_sql": "SELECT 1"
+        }
+      ],
+      "signals": [["a", "throw"]],
+      "expected_ends": [["a", "throw"]]
+    },
+    {
+      "name": "Disabled mode preserves SQL on callback failure",
+      "system": "postgresql",
+      "mode": "disabled",
+      "operations": [
+        {
+          "id": "a", "api": "callback", "boundary": "direct",
+          "client": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1111111111111111-01",
+          "expected_sql": "SELECT 1"
+        }
+      ],
+      "signals": [["a", "error"]],
+      "expected_ends": [["a", "error"]]
+    }
+  ]
+}
