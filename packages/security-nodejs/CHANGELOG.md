@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.4 - 2026-12-29
+
+- Update the Security runtime version to `4.1.4`. The wire protocol is unchanged.
+
 ## 4.1.3 - 2026-12-28
 
 - Update the Security runtime version to `4.1.3`. The wire protocol is unchanged.

@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+## 4.1.4 - 2026-12-29
+
+- Update the `profiler_version` resource tag to `4.1.4`.
+
 ## 4.1.3 - 2026-12-28
 
 - Update the `profiler_version` resource tag to `4.1.3`.

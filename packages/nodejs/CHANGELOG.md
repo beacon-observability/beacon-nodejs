@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+## 4.1.4 - 2026-12-29
+
+- Apply `BEACON_SERVICE_MAPPING` to matching database CLIENT spans even with DBM disabled. The mapping defaults to empty.
+
 ## 4.1.3 - 2026-12-28
 
 - Add optional DBM comments for verified `pg` and `mysql2` queries. Propagation defaults to `disabled`. Prepared statements receive only static attribution.
