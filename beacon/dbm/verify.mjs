@@ -143,6 +143,32 @@ async function aliases(mapping, mode, exporter) {
   return results;
 }
 try {
+  await run('aws.cjs', {
+    AWS_EC2_METADATA_DISABLED: 'true',
+    OTEL_NODE_ENABLED_INSTRUMENTATIONS: 'aws-sdk',
+    BEACON_SERVICE_MAPPING: 'aws.dynamodb=Tables',
+    BEACON_DBM_PROPAGATION_MODE: undefined,
+  });
+  assert.equal(spans.length, 2);
+  for (const service of ['DynamoDB', 'S3']) {
+    const span = spans.find(
+      s => attributes(s.attributes)['rpc.service'] === service
+    );
+    assert.ok(span, service);
+    assert.equal(span.kind, 3);
+    assert.equal(span.scope.name, '@opentelemetry/instrumentation-aws-sdk');
+    const a = attributes(span.attributes);
+    assert.equal(a['rpc.system'], 'aws-api');
+    assert.equal(
+      a['db.system.name'],
+      service === 'DynamoDB' ? 'dynamodb' : undefined
+    );
+    assert.equal(
+      a['db.system.alias'],
+      service === 'DynamoDB' ? 'Tables' : undefined
+    );
+  }
+  console.log('AWS SDK DynamoDB and S3 command checks passed');
   const baseline = await aliases();
   const mapping =
     'postgres=Orders DB,redis=Cache,private=one,private=two,private-invalid';
@@ -168,7 +194,39 @@ try {
     });
     if (sampler === 'always_off' || sdkDisabled === 'true')
       assert.equal(spans.length, 0);
-    else if (mode && mode !== 'disabled') {
+    else {
+      const dbm = Boolean(mode && mode !== 'disabled');
+      for (const [port, system] of [
+        [env.DBM_MYSQL_PORT, 'mysql'],
+        [env.DBM_MARIA_PORT, dbm ? 'mariadb' : 'mysql'],
+      ]) {
+        const matches = spans.filter(span => {
+          const a = attributes(span.attributes);
+          return (
+            Number(a['server.port']) === Number(port) &&
+            a['db.query.text']?.includes('mysql_promise')
+          );
+        });
+        assert.equal(matches.length, 1, system);
+        const [span] = matches;
+        assert.equal(span.kind, 3);
+        assert.equal(
+          span.scope.name,
+          dbm
+            ? '@beacon-observability/nodejs/dbm'
+            : '@opentelemetry/instrumentation-mysql2'
+        );
+        const a = attributes(span.attributes);
+        assert.equal(a['db.system.name'], system);
+        assert.equal(a['db.system.alias'], 'orders-' + system);
+      }
+    }
+    if (
+      sampler === 'always_on' &&
+      sdkDisabled === 'false' &&
+      mode &&
+      mode !== 'disabled'
+    ) {
       const database = sqlSpans();
       for (const span of database) {
         const a = attributes(span.attributes);
@@ -228,7 +286,12 @@ try {
   });
   assert.equal(result.status, 'pass');
   assert.equal(result.security.sql_finding_count, 2);
-  assert.equal(sqlSpans().length, 4);
+  const esmSpans = sqlSpans();
+  assert.equal(esmSpans.length, 4);
+  for (const span of esmSpans) {
+    const a = attributes(span.attributes);
+    assert.equal(a['db.system.alias'], 'orders-' + a['db.system.name']);
+  }
   assert.doesNotMatch(
     await readFile('security-output/findings.json', 'utf8'),
     /traceparent=|db\.system\.name=/

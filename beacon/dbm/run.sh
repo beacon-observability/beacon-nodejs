@@ -34,6 +34,8 @@ DBM_MARIA_PORT=$(docker port "${containers[2]}" 3306/tcp | cut -d: -f2)
 npm pack -w @beacon-observability/nodejs -w @beacon-observability/profiler-nodejs \
   -w @beacon-observability/security-nodejs --pack-destination "$work" --silent
 cp beacon/dbm/{aliases.cjs,live.cjs,verify.mjs} "$work/"
+# Resolve the AWS clients from the repository lockfile while preloading the packed SDK.
+ln -s "$PWD/beacon/dbm/aws.cjs" "$work/aws.cjs"
 # Flush the public Security runtime before the existing fixture reads its file.
 sed 's|await globalThis.__securityQaShutdown?.({ timeoutMillis: 2_000 });|await (await import("@beacon-observability/security-nodejs")).shutdown();|' \
   packages/security-nodejs/tests/integration/database/query.mjs > "$work/security.mjs"

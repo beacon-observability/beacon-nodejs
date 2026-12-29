@@ -71,6 +71,15 @@ describe('Database component aliases', () => {
     for (const value of [undefined, ' ,\r\n,', 'postgres=x,postgresql=x'])
       parse(value);
     assert.equal(warnings.length, 0);
+    const conflicts = [];
+    const empty = mappings(
+      'postgres=private,postgresql=other,postgres=private,bad',
+      m => conflicts.push(m)
+    );
+    assert.equal(empty.size, 0);
+    assert.deepEqual(conflicts, [
+      'Ignoring invalid or conflicting BEACON_SERVICE_MAPPING entries',
+    ]);
     assert.deepEqual(
       [
         ...parse(
@@ -82,6 +91,48 @@ describe('Database component aliases', () => {
     assert.deepEqual(warnings, [
       'Ignoring invalid or conflicting BEACON_SERVICE_MAPPING entries',
     ]);
+  });
+
+  it('requires exact AWS RPC identity and the selected DynamoDB system', async () => {
+    const provider = new tracing.BasicTracerProvider({
+      spanProcessors: [
+        new DbComponentAliasSpanProcessor(
+          mappings('dynamodb=Tables,redis=Cache')
+        ),
+      ],
+    });
+    try {
+      const scope = '@opentelemetry/instrumentation-aws-sdk';
+      for (const [rpc, service, stable, expected] of [
+        ['aws-api', 'DynamoDB', ' DYNAMODB ', 'Tables'],
+        ['aws-api', 'DynamoDB', 'aws.dynamodb', 'Tables'],
+        ['aws-api', 'DynamoDB', ' ', 'Tables'],
+        ['aws-api', 'DynamoDB', 'redis', undefined],
+        ['aws-api', 'DynamoDB', 'unknown', undefined],
+        ['aws-api', 'S3', 'dynamodb', undefined],
+        ['aws-api', 'DynamoDBStreams', 'dynamodb', undefined],
+        ['aws-api', undefined, 'dynamodb', undefined],
+        [undefined, 'DynamoDB', 'dynamodb', undefined],
+        ['grpc', 'DynamoDB', 'dynamodb', undefined],
+      ]) {
+        const span = provider
+          .getTracer(scope)
+          .startSpan('DynamoDB.ListTables', {
+            kind: SpanKind.CLIENT,
+            attributes: {
+              'rpc.system': rpc,
+              'rpc.service': service,
+              'db.system': 'dynamodb',
+            },
+          });
+        span.setAttribute('db.system.name', stable);
+        span.end();
+        assert.equal(span.attributes['db.system.alias'], expected);
+        assert.equal(span.attributes['db.system.name'], stable);
+      }
+    } finally {
+      await provider.shutdown();
+    }
   });
 
   it('uses final attributes and overrides a manual alias only on an exact CLIENT match', async () => {
@@ -105,6 +156,8 @@ describe('Database component aliases', () => {
         'redis',
         'tedious',
         'http',
+        'express',
+        'fs',
         'redis-extra',
         'dbm',
       ]) {
@@ -129,7 +182,7 @@ describe('Database component aliases', () => {
             span.end();
             const match =
               kind === SpanKind.CLIENT &&
-              !['http', 'redis-extra'].includes(driver) &&
+              !['http', 'express', 'fs', 'redis-extra'].includes(driver) &&
               value === 'redis';
             assert.equal(
               span.attributes['db.system.alias'],
@@ -150,14 +203,22 @@ describe('Preload exporter selection with database aliases', () => {
   const { promisify } = require('node:util');
   const http = require('node:http');
 
-  for (const exporter of [undefined, 'otlp,console', 'none']) {
+  for (const exporter of [undefined, 'otlp,console,zipkin', 'none']) {
     it('preserves ' + (exporter ?? 'default OTLP'), async function () {
       this.timeout(25000);
       const spans = [];
+      const zipkin = [];
       const receiver = http.createServer(async (req, res) => {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
-        for (const resource of JSON.parse(Buffer.concat(chunks)).resourceSpans)
+        const payload = JSON.parse(Buffer.concat(chunks));
+        if (req.url === '/api/v2/spans') {
+          zipkin.push(...payload);
+          res.writeHead(202);
+          res.end();
+          return;
+        }
+        for (const resource of payload.resourceSpans)
           for (const scope of resource.scopeSpans) spans.push(...scope.spans);
         res.end('{}');
       });
@@ -193,6 +254,8 @@ describe('Preload exporter selection with database aliases', () => {
               OTEL_LOGS_EXPORTER: 'none',
               OTEL_NODE_RESOURCE_DETECTORS: 'env',
               OTEL_NODE_ENABLED_INSTRUMENTATIONS: 'redis',
+              OTEL_EXPORTER_ZIPKIN_ENDPOINT:
+                'http://127.0.0.1:' + receiver.address().port + '/api/v2/spans',
               OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: 'http/json',
               OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
                 'http://127.0.0.1:' + receiver.address().port + '/v1/traces',
@@ -204,7 +267,11 @@ describe('Preload exporter selection with database aliases', () => {
         assert.equal(stdout.includes('recording=true'), exporter !== 'none');
         assert.equal(
           stdout.includes('db.system.alias'),
-          exporter === 'otlp,console'
+          exporter === 'otlp,console,zipkin'
+        );
+        assert.deepEqual(
+          zipkin.map(s => s.tags['db.system.alias']),
+          exporter === 'otlp,console,zipkin' ? ['Cache'] : []
         );
         assert.equal(spans.length, exporter === 'none' ? 0 : 1);
         if (spans.length)

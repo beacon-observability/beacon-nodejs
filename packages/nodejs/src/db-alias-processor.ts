@@ -28,12 +28,20 @@ export class DbComponentAliasSpanProcessor implements tracing.SpanProcessor {
 
   // Drivers can populate attributes after start. onEnd is already read-only.
   onEnding(span: tracing.Span) {
+    if (span.kind !== SpanKind.CLIENT) return;
+    const scope = span.instrumentationScope.name;
+    const aws = scope === '@opentelemetry/instrumentation-aws-sdk';
+    if (!aws && !databaseScopes.has(scope)) return;
+    const name = system(span.attributes);
+    // AWS SDK shares one scope across database and non-database services.
     if (
-      span.kind !== SpanKind.CLIENT ||
-      !databaseScopes.has(span.instrumentationScope.name)
+      aws &&
+      (span.attributes['rpc.system'] !== 'aws-api' ||
+        span.attributes['rpc.service'] !== 'DynamoDB' ||
+        name !== 'aws.dynamodb')
     )
       return;
-    const alias = this.aliases.get(system(span.attributes));
+    const alias = this.aliases.get(name);
     if (alias !== undefined) span.setAttribute('db.system.alias', alias);
   }
 

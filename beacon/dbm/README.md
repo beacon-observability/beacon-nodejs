@@ -34,13 +34,15 @@ limits and sampling still apply. DBM uses the same map for SQL comments.
 The following names use the exact prefix `@opentelemetry/instrumentation-`.
 Versions are the inspected packages in the lockfile for
 `@opentelemetry/auto-instrumentations-node` 0.80.0. Matching uses the scope
-name only. Other versions have not been validated.
+name, with extra service checks for AWS. Other instrumentation versions
+have not been validated.
 
 | Scope suffix | Version | Alias validation |
 | --- | --- | --- |
 | `pg` | 0.74.0 | Live PostgreSQL 16.15 with pg 8.7.1 |
 | `ioredis` | 0.70.0 | Live Redis 6.2.3 with ioredis 5.6.1 |
-| `mysql`, `mysql2` | 0.68.0 | SDK scope tests |
+| `mysql` | 0.68.0 | SDK scope tests |
+| `mysql2` | 0.68.0 | Live MySQL and MariaDB with mysql2 3.22.0 |
 | `redis` | 0.70.0 | SDK scope and preload tests |
 | `mongodb` | 0.75.0 | SDK scope tests |
 | `tedious` | 0.41.0 | SDK scope tests |
@@ -49,11 +51,26 @@ name only. Other versions have not been validated.
 | `memcached` | 0.65.0 | SDK scope tests |
 | `mongoose` | 0.68.0 | SDK scope tests |
 | `oracledb` | 0.47.0 | SDK scope tests |
+| `aws-sdk` | 0.77.0 | DynamoDB only. AWS SDK v3 clients 3.995.0 with in-process responses |
+
+The AWS SDK shares its scope across services. A CLIENT span must have
+`rpc.system=aws-api` and `rpc.service=DynamoDB` exactly. The selected database
+system must normalize to `aws.dynamodb`. Both `dynamodb=Tables` and
+`aws.dynamodb=Tables` match the driver's original `dynamodb` value. S3 and
+other services are excluded, even with a DynamoDB attribute. The live test
+script exercises ListTables and ListBuckets middleware without contacting AWS.
 
 The additional scope `@beacon-observability/nodejs/dbm` 1.0.0 covers the
 live SQL adapters below. The alias feature does not enable instrumentations
-or create spans. Other scopes, including custom tracers and general-purpose
-cloud SDKs, are excluded.
+or create spans. Other scopes, including custom tracers, are excluded.
+
+Aliases follow the reported system, including when the server is MariaDB.
+With `mysql=orders-mysql,mariadb=orders-mariadb`, upstream mysql2 reports
+`mysql` on both servers and receives `orders-mysql` when DBM is unset or
+disabled. With DBM enabled, verified Beacon query spans use the handshake to
+identify MariaDB and receive `orders-mariadb` in both span and SQL comment.
+MySQL continues to receive `orders-mysql`. No endpoint or driver-name
+inference is performed by the alias processor.
 
 The [mapping fixture](trace-db-service-mapping.json) is copied unchanged from
 [beacon-spec 60a7141](https://github.com/beacon-observability/beacon-spec/blob/60a7141df8b00731bedee493f7daf7fb2c29b5e1/spec/trace-db-service-mapping.md).
