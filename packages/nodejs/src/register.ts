@@ -5,8 +5,12 @@
 
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
-import { diag, DiagConsoleLogger } from '@opentelemetry/api';
-import { getStringFromEnv, diagLogLevelFromString } from '@opentelemetry/core';
+import { diag, DiagConsoleLogger, metrics } from '@opentelemetry/api';
+import {
+  getBooleanFromEnv,
+  getStringFromEnv,
+  diagLogLevelFromString,
+} from '@opentelemetry/core';
 // The inherited workspace may not have been compiled in a Beacon-only build.
 // Resolve its public entry at runtime, as the published zero-code package does.
 const {
@@ -24,6 +28,8 @@ import {
   setSecurityShutdown,
 } from './lifecycle';
 import { defaultResource, detectResources } from '@opentelemetry/resources';
+import { mappings } from './db-service-mapping';
+import { DbComponentAliasSpanProcessor } from './db-alias-processor';
 import { configuration } from './dbm/sql';
 import { DbmInstrumentation } from './dbm/drivers';
 
@@ -42,6 +48,7 @@ if (logLevel !== undefined) diag.disable();
 const resource = defaultResource().merge(
   detectResources({ detectors: resourceDetectors })
 );
+const aliases = mappings(process.env.BEACON_SERVICE_MAPPING);
 const dbm = configuration(process.env);
 if (dbm.propagation_mode !== 'disabled' && instrumentations) {
   const drivers = new Set(
@@ -61,11 +68,37 @@ if (dbm.propagation_mode !== 'disabled' && instrumentations) {
         'deployment.environment.name': identity['deployment.environment.name'],
         'deployment.environment': identity['deployment.environment'],
       },
-      drivers
+      drivers,
+      aliases
     )
   );
 }
+let processors: NodeSDKConfiguration['spanProcessors'];
 const sdk = new NodeSDK({
+  // NodeSDK 0.222.0 reads this twice during start(), after meter setup.
+  // Reuse its own exporter factory, including the empty list for "none".
+  get spanProcessors() {
+    if (!aliases.size) return undefined;
+    if (!processors) {
+      try {
+        const { getSpanProcessorsFromEnv } =
+          require('@opentelemetry/sdk-node/build/src/utils') as typeof import('@opentelemetry/sdk-node/build/src/utils');
+        processors = getSpanProcessorsFromEnv(
+          getBooleanFromEnv('OTEL_NODE_EXPERIMENTAL_SDK_METRICS')
+            ? metrics.getMeterProvider()
+            : undefined
+        );
+      } catch {
+        // A future SDK may move this internal helper. Let NodeSDK select its
+        // default processors rather than losing all trace export.
+        diag.warn('Database aliases unavailable with this SDK');
+        return undefined;
+      }
+      if (processors.length)
+        processors.unshift(new DbComponentAliasSpanProcessor(aliases));
+    }
+    return processors;
+  },
   instrumentations,
   resource,
   autoDetectResources: false,

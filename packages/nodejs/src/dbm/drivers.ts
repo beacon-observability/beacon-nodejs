@@ -12,7 +12,7 @@ import {
   isWrapped,
 } from '@opentelemetry/instrumentation';
 import { operation } from './operation';
-import { Config, mappings } from './sql';
+import { Config } from './sql';
 
 type Method = (this: any, ...args: any[]) => any;
 const pgVersions = ['8.7.1'];
@@ -52,7 +52,6 @@ export class DbmInstrumentation extends InstrumentationBase {
       },
     });
   }
-  private readonly aliases = mappings(process.env.BEACON_SERVICE_MAPPING);
   private readonly commands = new WeakSet<object>();
   private readonly clients = new WeakMap<object, any>();
   private readonly customQueries = new WeakSet<object>();
@@ -67,7 +66,8 @@ export class DbmInstrumentation extends InstrumentationBase {
   constructor(
     private readonly settings: Config,
     private readonly resource: Attributes,
-    private readonly drivers: Set<string>
+    private readonly drivers: Set<string>,
+    private readonly aliases: ReadonlyMap<string, string>
   ) {
     super('@beacon-observability/nodejs/dbm', '1.0.0', { enabled: false });
     this.enable();
