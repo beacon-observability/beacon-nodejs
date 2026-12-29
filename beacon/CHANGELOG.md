@@ -5,6 +5,10 @@ This file records Beacon product changes. The root
 the exact adopted OpenTelemetry commit is recorded in
 [`upstream.lock.json`](upstream.lock.json).
 
+## 4.1.4 - 2026-12-29
+
+- Apply database aliases to eligible CLIENT spans independently of SQL comments. See the [4.1.4 release notes](releases/4.1.4.md) for coverage, configuration and rollback.
+
 ## 4.1.3 - 2026-12-28
 
 - Add opt-in SQL comments for database monitoring through the zero-code preload. See the [4.1.3 release notes](releases/4.1.3.md) for verified drivers, defaults and rollback.

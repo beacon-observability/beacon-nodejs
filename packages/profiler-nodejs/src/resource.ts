@@ -26,7 +26,7 @@ import {
 import type { NodeProfilingOptions } from './types';
 
 const DEPLOYMENT_ENVIRONMENT_NAME = 'deployment.environment.name';
-const PROFILER_VERSION = '4.1.3';
+const PROFILER_VERSION = '4.1.4';
 const RUNTIME_ID = randomUUID().replace(/-/g, '');
 
 export function buildProfilerTags(
