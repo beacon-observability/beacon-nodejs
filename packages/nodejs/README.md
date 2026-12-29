@@ -38,6 +38,10 @@ entry point is preloaded.
 
 ## Optional database monitoring
 
+Set `BEACON_SERVICE_MAPPING='postgres=Orders DB,redis=Cache'` before startup
+to attach `db.system.alias` to matching database CLIENT spans, even when SQL
+comments are disabled. See [supported scopes and versions](../../beacon/dbm/README.md#scope-and-validation-boundaries).
+
 SQL comments are disabled by default. Set `BEACON_DBM_PROPAGATION_MODE=service`
 for service attribution or `full` to include the direct database CLIENT span's
 trace context. Set `BEACON_DBM_ALWAYS_APPEND_SQL_COMMENT=true` to request

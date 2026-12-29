@@ -5,12 +5,8 @@
 
 const assert = require('node:assert/strict');
 const { AsyncLocalStorage } = require('node:async_hooks');
-const {
-  configuration,
-  comment,
-  annotate,
-  mappings,
-} = require('../src/dbm/sql');
+const { configuration, comment, annotate } = require('../src/dbm/sql');
+const { mappings } = require('../src/db-service-mapping');
 const { operation } = require('../src/dbm/operation');
 const vectors = require('../../../beacon/dbm/trace-dbm-context-propagation.json');
 const asyncCases = require('../../../beacon/dbm/trace-dbm-context-propagation-async.json');

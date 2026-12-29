@@ -3,16 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { system, trim } from '../db-service-mapping';
+
 type Fields = Record<string, unknown>;
 export interface Config {
   propagation_mode: 'disabled' | 'service' | 'full';
   always_append_sql_comment: boolean;
-}
-
-function trim(value: unknown) {
-  return typeof value === 'string'
-    ? value.replace(/^[\t-\r ]+|[\t-\r ]+$/g, '')
-    : '';
 }
 
 export function configuration(
@@ -41,58 +37,6 @@ export function configuration(
   };
 }
 
-const aliases = new Map(
-  Object.entries({
-    adabas: 'softwareag.adabas',
-    cosmosdb: 'azure.cosmosdb',
-    db2: 'ibm.db2',
-    dynamodb: 'aws.dynamodb',
-    firebird: 'firebirdsql',
-    h2: 'h2database',
-    hanadb: 'sap.hana',
-    informix: 'ibm.informix',
-    ingres: 'actian.ingres',
-    intersystems_cache: 'intersystems.cache',
-    maxdb: 'sap.maxdb',
-    mssql: 'microsoft.sql_server',
-    netezza: 'ibm.netezza',
-    oracle: 'oracle.db',
-    postgres: 'postgresql',
-    redshift: 'aws.redshift',
-    spanner: 'gcp.spanner',
-  })
-);
-function normalize(value: string) {
-  const name = value.replace(/[A-Z]/g, c => c.toLowerCase());
-  return aliases.get(name) ?? name;
-}
-
-export function mappings(value = '', warn = process.emitWarning) {
-  const result = new Map<string, string | undefined>();
-  let invalid = false;
-  for (const part of value.split(',')) {
-    if (!trim(part)) continue;
-    const [key, alias, extra] = part.split('=').map(trim);
-    const name = normalize(key);
-    if (
-      extra !== undefined ||
-      !/^[a-z][a-z0-9._-]*$/.test(name) ||
-      !alias ||
-      /[\x00-\x1f\x7f]/.test(alias)
-    ) {
-      invalid = true;
-      continue;
-    }
-    if (result.has(name) && result.get(name) !== alias) {
-      invalid = true;
-      result.set(name, undefined);
-    } else result.set(name, alias);
-  }
-  if (invalid)
-    warn('Ignoring invalid or conflicting BEACON_SERVICE_MAPPING entries');
-  return result;
-}
-
 const keys = [
   'db.namespace',
   'db.system.alias',
@@ -103,9 +47,6 @@ const keys = [
   'service.version',
   'traceparent',
 ];
-function system(a: Fields) {
-  return normalize(trim(a['db.system.name']) || trim(a['db.system']));
-}
 function encode(s: string) {
   return encodeURIComponent(s).replace(
     /[!'()*]/g,

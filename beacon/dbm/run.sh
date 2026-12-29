@@ -22,6 +22,10 @@ for image in mysql:8.4 mariadb:11.4; do
     -e MYSQL_DATABASE=dbm -e MYSQL_ROOT_HOST=% "$image" --general-log=ON --log-output=TABLE)
   containers+=("$id")
 done
+redis=$(docker run -d --rm -p 127.0.0.1::6379 redis:6.2.3-alpine)
+containers+=("$redis")
+export DBM_REDIS_PORT
+DBM_REDIS_PORT=$(docker port "$redis" 6379/tcp | cut -d: -f2)
 export DBM_PG_PORT DBM_MYSQL_PORT DBM_MARIA_PORT
 DBM_PG_PORT=$(docker port "$postgres" 5432/tcp | cut -d: -f2)
 DBM_MYSQL_PORT=$(docker port "${containers[1]}" 3306/tcp | cut -d: -f2)
@@ -29,15 +33,16 @@ DBM_MARIA_PORT=$(docker port "${containers[2]}" 3306/tcp | cut -d: -f2)
 
 npm pack -w @beacon-observability/nodejs -w @beacon-observability/profiler-nodejs \
   -w @beacon-observability/security-nodejs --pack-destination "$work" --silent
-cp beacon/dbm/{live.cjs,verify.mjs} "$work/"
+cp beacon/dbm/{aliases.cjs,live.cjs,verify.mjs} "$work/"
 # Flush the public Security runtime before the existing fixture reads its file.
 sed 's|await globalThis.__securityQaShutdown?.({ timeoutMillis: 2_000 });|await (await import("@beacon-observability/security-nodejs")).shutdown();|' \
   packages/security-nodejs/tests/integration/database/query.mjs > "$work/security.mjs"
 cd "$work"
 printf '%s\n' '{"name":"dbm-live","private":true}' > package.json
-npm install --prefer-offline --no-audit --no-fund ./*.tgz pg@8.7.1 mysql2@3.22.0 express@4
+npm install --prefer-offline --no-audit --no-fund ./*.tgz pg@8.7.1 ioredis@5.6.1 mysql2@3.22.0 express@4
 for attempt in {1..90}; do
   if docker exec "$postgres" pg_isready -h 127.0.0.1 -U postgres >/dev/null &&
+    docker exec "$redis" redis-cli ping | grep -q PONG &&
     docker exec "${containers[1]}" mysqladmin ping -h 127.0.0.1 --silent &&
     docker exec "${containers[2]}" mariadb-admin ping -h 127.0.0.1 --silent; then
     break
